@@ -2,8 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
   <meta name="theme-color" content="#0c0e12">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>KeyFlow — Web MIDI Piano & Studio</title>
   <meta name="description" content="KeyFlow — Web MIDI Piano & Studio">
   <link rel="icon" href="./assets/icons/favicon.svg" type="image/svg+xml">
@@ -38,6 +41,8 @@
           <option value="light" data-i18n="settings.themeLight">Light</option>
           <option value="dark" data-i18n="settings.themeDark">Dark</option>
         </select>
+        <button type="button" id="btn-landscape-play" class="btn btn-play" hidden data-i18n="mobile.landscapePlay">横屏弹奏</button>
+        <button type="button" id="btn-exit-play" class="btn" hidden data-i18n="mobile.exitPlay">退出横屏</button>
         <button type="button" id="btn-open-settings" class="btn" data-i18n="nav.settings">Settings</button>
         <button type="button" id="btn-panic" class="btn btn-panic" data-i18n="actions.panic">PANIC</button>
       </div>
@@ -415,6 +420,17 @@
           <label class="field checkbox"><input id="setting-debug" type="checkbox"> <span data-i18n="settings.debugLogging">Debug logging</span></label>
           <button type="button" id="btn-reset-settings" class="btn" data-i18n="settings.resetLocal">Reset defaults</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-mobile-play" class="modal" hidden>
+    <div class="modal-card">
+      <h2 data-i18n="mobile.title">手机弹奏</h2>
+      <p data-i18n="mobile.hint">横屏弹奏键面更宽，更适合演奏。也可以继续使用竖屏。</p>
+      <div class="row-actions">
+        <button type="button" id="btn-choose-landscape" class="btn" data-i18n="mobile.landscapePlay">横屏弹奏</button>
+        <button type="button" id="btn-choose-portrait" class="btn btn-ghost" data-i18n="mobile.stayPortrait">继续竖屏</button>
       </div>
     </div>
   </div>

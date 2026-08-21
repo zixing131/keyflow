@@ -147,6 +147,13 @@
   "ui": {
     "close": "Close"
   },
+  "mobile": {
+    "title": "Play on phone",
+    "hint": "Phone browser detected. Landscape play gives a wider keyboard. You can also stay in portrait.",
+    "landscapePlay": "Landscape play",
+    "stayPortrait": "Stay in portrait",
+    "exitPlay": "Exit landscape"
+  },
   "mapping": {
     "title": "Computer keyboard mapping",
     "action": "Action",

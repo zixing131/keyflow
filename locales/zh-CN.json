@@ -147,6 +147,13 @@
   "ui": {
     "close": "关闭"
   },
+  "mobile": {
+    "title": "手机弹奏",
+    "hint": "检测到手机浏览器。横屏弹奏键面更宽，更适合演奏；也可以继续使用竖屏。",
+    "landscapePlay": "横屏弹奏",
+    "stayPortrait": "继续竖屏",
+    "exitPlay": "退出横屏"
+  },
   "mapping": {
     "title": "电脑键盘映射",
     "action": "功能",

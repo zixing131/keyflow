@@ -72,6 +72,7 @@ html[data-theme-resolved="light"] .piano-scroll {
   padding: 0;
   border: 0;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .key-white {

@@ -20,6 +20,7 @@ import { KeyboardMappingEditor } from "./ui/keyboard-mapping-editor.js";
 import { SettingsView } from "./ui/settings.js";
 import { RangeDetect } from "./ui/range-detect.js";
 import { Toolbar } from "./ui/toolbar.js";
+import { MobilePlay } from "./ui/mobile-play.js";
 
 const profileCache = new Map();
 
@@ -152,6 +153,7 @@ async function boot() {
     new SettingsView({ appState, midiManager, notifications });
     new RangeDetect({ router, appState, notifications });
     new Toolbar({ appState, router, piano });
+    new MobilePlay({ piano });
 
     const startPanel = appState.settings.ui.panel === "settings"
         ? "monitor"
