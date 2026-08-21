@@ -3,6 +3,7 @@ import { midiNoteToName, noteNameToMidi, getNoteInfo, isBlackKey } from "../js/u
 import { buildKeyboardLayout, computeDisplayRange } from "../js/utils/keyboard-layout.js";
 import { keyCount } from "../js/config.js";
 import { EVENT_TYPES } from "../js/midi/midi-utils.js";
+import { pointerLocalX } from "../js/utils/helpers.js";
 
 export function runKeyFlowTests(assert) {
     const parsed = parseMidiMessage([0x90, 0x3c, 0x64]);
@@ -73,4 +74,15 @@ export function runKeyFlowTests(assert) {
     const full = computeDisplayRange({ minNote: 48, maxNote: 72 }, "full");
     assert.equal(full.minNote, 21, "full piano A0");
     assert.equal(full.maxNote, 108, "full piano C8");
+
+    const wide = {
+        clientWidth: 200,
+        getBoundingClientRect: () => ({ left: 10, top: 0, width: 200, height: 40 }),
+    };
+    assert.equal(pointerLocalX(wide, 110, 20), 100, "pointerLocalX uses clientX when wide");
+    const tall = {
+        clientWidth: 800,
+        getBoundingClientRect: () => ({ left: 0, top: 20, width: 40, height: 800 }),
+    };
+    assert.equal(pointerLocalX(tall, 10, 420), 400, "pointerLocalX uses clientY when rotated");
 }

@@ -49,7 +49,9 @@
   },
   "piano": {
     "keys": "{count} keys",
-    "range": "{low} – {high}"
+    "range": "{low} – {high}",
+    "pan": "Drag to move the keyboard",
+    "grip": "Swipe to pan the keys"
   },
   "monitor": {
     "title": "MIDI Monitor",

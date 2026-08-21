@@ -1,22 +1,41 @@
 import { WHITE_KEY_WIDTH_PX } from "../config.js";
 import { eventBus } from "../utils/events.js";
-import { $, clamp } from "../utils/helpers.js";
+import { $, clamp, pointerLocalX } from "../utils/helpers.js";
 import { midiNoteToName } from "../utils/notes.js";
 import { buildKeyboardLayout, computeDisplayRange } from "../utils/keyboard-layout.js";
 import { i18n } from "../i18n/i18n.js";
 import { EVENT_TYPES } from "../midi/midi-utils.js";
 
+const PLAY_VISIBLE_WHITES = 14;
+const PLAY_MIN_WHITE_PX = 46;
+
 export class PianoView {
-    constructor({ appState, root, scroll, meta }) {
+    #navPointer = null;
+    #gripPointer = null;
+    #navLast = 0;
+    #gripLast = 0;
+
+    constructor({ appState, root, scroll, meta, band, grip, nav, navKeys, navWindow }) {
         this.appState = appState;
         this.root = root;
         this.scroll = scroll;
         this.meta = meta;
+        this.band = band || root;
+        this.grip = grip;
+        this.nav = nav;
+        this.navKeys = navKeys;
+        this.navWindow = navWindow;
         this.keys = new Map();
         this.sources = new Map();
         this.layout = null;
+        this.centerOnNextZoom = false;
+
         eventBus.on("midi:performance", (ev) => this.#onEvent(ev));
         eventBus.on("app:panic", () => this.clearActive());
+        eventBus.on("ui:landscape-play", (on) => {
+            this.centerOnNextZoom = Boolean(on);
+            this.applyZoom();
+        });
         eventBus.on("settings:change", ({ path }) => {
             if (
                 path.startsWith("ui.minNote") ||
@@ -29,7 +48,10 @@ export class PianoView {
                 this.render();
             }
         });
+        eventBus.on("i18n:change", () => this.#labelPan());
         window.addEventListener("resize", () => this.applyZoom());
+        this.scroll.addEventListener("scroll", () => this.#syncNav(), { passive: true });
+        this.#bindPan();
     }
 
     displayRange() {
@@ -68,6 +90,7 @@ export class PianoView {
             (key.isBlack ? blacks : whites).appendChild(el);
         }
         this.root.append(whites, blacks);
+        this.#renderNavKeys();
         this.applyZoom();
         this.updateMeta();
         this.#restoreActive();
@@ -77,12 +100,25 @@ export class PianoView {
         if (!this.layout) return;
         const zoom = this.appState.settings.ui.zoom;
         const whiteCount = Math.max(1, this.layout.whiteCount);
-        if (zoom === "fit") {
-            this.root.style.width = "100%";
+        const play = document.documentElement.classList.contains("is-play-landscape");
+        if (play && zoom === "fit") {
+            const port = Math.max(1, this.scroll.clientWidth);
+            const keyW = Math.max(PLAY_MIN_WHITE_PX, port / PLAY_VISIBLE_WHITES);
+            this.band.style.width = `${Math.max(port, whiteCount * keyW)}px`;
+        } else if (zoom === "fit") {
+            this.band.style.width = "100%";
         } else {
             const factor = Number(zoom) / 100 || 1;
-            this.root.style.width = `${whiteCount * WHITE_KEY_WIDTH_PX * factor}px`;
+            this.band.style.width = `${whiteCount * WHITE_KEY_WIDTH_PX * factor}px`;
         }
+        if (this.band !== this.root) this.root.style.width = "100%";
+        requestAnimationFrame(() => {
+            if (this.centerOnNextZoom) {
+                this.centerOnNextZoom = false;
+                this.scrollToNote(this.appState.settings.ui.baseNote || 60);
+            }
+            this.#syncNav();
+        });
     }
 
     updateMeta() {
@@ -93,11 +129,145 @@ export class PianoView {
             low: midiNoteToName(range.minNote),
             high: midiNoteToName(range.maxNote),
         })}`;
+        this.#labelPan();
+    }
+
+    scrollToNote(note) {
+        const port = this.scroll.clientWidth;
+        const max = Math.max(0, this.scroll.scrollWidth - port);
+        const el = this.keys.get(note);
+        if (!el) {
+            this.scroll.scrollLeft = max / 2;
+            return;
+        }
+        const center = el.offsetLeft + el.offsetWidth / 2;
+        this.scroll.scrollLeft = clamp(center - port / 2, 0, max);
+    }
+
+    panBy(deltaLocalX) {
+        const max = Math.max(0, this.scroll.scrollWidth - this.scroll.clientWidth);
+        this.scroll.scrollLeft = clamp(this.scroll.scrollLeft - deltaLocalX, 0, max);
+    }
+
+    canPan() {
+        return this.scroll.scrollWidth > this.scroll.clientWidth + 1;
     }
 
     clearActive() {
         this.sources.clear();
         this.keys.forEach((el) => el.classList.remove("is-active"));
+    }
+
+    #labelPan() {
+        if (this.nav) this.nav.setAttribute("aria-label", i18n.t("piano.pan"));
+        if (this.grip) this.grip.setAttribute("aria-label", i18n.t("piano.grip"));
+    }
+
+    #renderNavKeys() {
+        if (!this.navKeys || !this.layout) return;
+        this.navKeys.innerHTML = "";
+        for (const key of this.layout.keys) {
+            const el = document.createElement("span");
+            el.className = `piano-nav-key ${key.isBlack ? "is-black" : "is-white"}`;
+            el.style.left = `${key.left}%`;
+            el.style.width = `${key.width}%`;
+            this.navKeys.appendChild(el);
+        }
+    }
+
+    #syncNav() {
+        if (!this.nav || !this.navWindow) return;
+        const port = this.scroll.clientWidth;
+        const total = this.scroll.scrollWidth;
+        const overflow = total > port + 1;
+        this.nav.hidden = !overflow;
+        this.scroll.classList.toggle("is-pannable", overflow);
+        if (this.grip) this.grip.hidden = !overflow;
+        if (!overflow) return;
+        const leftPct = (this.scroll.scrollLeft / total) * 100;
+        const widthPct = (port / total) * 100;
+        this.navWindow.style.left = `${leftPct}%`;
+        this.navWindow.style.width = `${widthPct}%`;
+        const max = Math.max(1, total - port);
+        const now = Math.round((this.scroll.scrollLeft / max) * 100);
+        this.nav.setAttribute("aria-valuenow", String(now));
+    }
+
+    #bindPan() {
+        if (this.nav) {
+            this.nav.addEventListener("pointerdown", (e) => this.#onNavDown(e));
+        }
+        if (this.grip) {
+            this.grip.addEventListener("pointerdown", (e) => this.#onGripDown(e));
+        }
+        window.addEventListener("pointermove", (e) => this.#onPanMove(e));
+        window.addEventListener("pointerup", (e) => this.#onPanUp(e));
+        window.addEventListener("pointercancel", (e) => this.#onPanUp(e));
+    }
+
+    #onNavDown(event) {
+        if (event.button != null && event.button !== 0) return;
+        event.preventDefault();
+        this.#navPointer = event.pointerId;
+        try {
+            this.nav.setPointerCapture(event.pointerId);
+        } catch {
+            /* optional */
+        }
+        const x = pointerLocalX(this.nav, event.clientX, event.clientY);
+        const total = Math.max(1, this.scroll.scrollWidth);
+        const port = this.scroll.clientWidth;
+        const navW = Math.max(1, this.nav.clientWidth);
+        const winLeft = (this.scroll.scrollLeft / total) * navW;
+        const winRight = winLeft + (port / total) * navW;
+        if (x < winLeft || x > winRight) this.#seekNav(x);
+        this.#navLast = x;
+    }
+
+    #onGripDown(event) {
+        if (event.button != null && event.button !== 0) return;
+        if (!this.canPan()) return;
+        event.preventDefault();
+        this.#gripPointer = event.pointerId;
+        try {
+            this.grip.setPointerCapture(event.pointerId);
+        } catch {
+            /* optional */
+        }
+        this.#gripLast = pointerLocalX(this.scroll, event.clientX, event.clientY);
+        this.grip.classList.add("is-dragging");
+    }
+
+    #onPanMove(event) {
+        if (this.#navPointer === event.pointerId) {
+            const x = pointerLocalX(this.nav, event.clientX, event.clientY);
+            const dx = x - this.#navLast;
+            this.#navLast = x;
+            const total = this.scroll.scrollWidth;
+            const navW = Math.max(1, this.nav.clientWidth);
+            this.scroll.scrollLeft += (dx / navW) * total;
+        } else if (this.#gripPointer === event.pointerId) {
+            const x = pointerLocalX(this.scroll, event.clientX, event.clientY);
+            this.panBy(x - this.#gripLast);
+            this.#gripLast = x;
+        }
+    }
+
+    #onPanUp(event) {
+        if (this.#navPointer === event.pointerId) this.#navPointer = null;
+        if (this.#gripPointer === event.pointerId) {
+            this.#gripPointer = null;
+            this.grip?.classList.remove("is-dragging");
+        }
+    }
+
+    #seekNav(localX) {
+        const port = this.scroll.clientWidth;
+        const total = this.scroll.scrollWidth;
+        const navW = Math.max(1, this.nav.clientWidth);
+        const center = (localX / navW) * total;
+        const max = Math.max(0, total - port);
+        this.scroll.scrollLeft = clamp(center - port / 2, 0, max);
     }
 
     #onEvent(event) {
@@ -144,11 +314,12 @@ export class PianoView {
     #follow(note) {
         const el = this.keys.get(note);
         if (!el || !this.scroll) return;
-        const parent = this.scroll.getBoundingClientRect();
-        const key = el.getBoundingClientRect();
-        if (key.left < parent.left + 8 || key.right > parent.right - 8) {
-            const delta = key.left - parent.left - parent.width / 2 + key.width / 2;
-            this.scroll.scrollLeft = clamp(this.scroll.scrollLeft + delta, 0, this.scroll.scrollWidth);
+        const viewLeft = this.scroll.scrollLeft;
+        const viewRight = viewLeft + this.scroll.clientWidth;
+        const keyLeft = el.offsetLeft;
+        const keyRight = keyLeft + el.offsetWidth;
+        if (keyLeft < viewLeft + 8 || keyRight > viewRight - 8) {
+            this.scrollToNote(note);
         }
     }
 }

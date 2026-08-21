@@ -1,14 +1,18 @@
 import { SOURCE_POINTER } from "../config.js";
-import { clamp, clampVelocity } from "../utils/helpers.js";
+import { clamp, clampVelocity, pointerLocalX } from "../utils/helpers.js";
 import { encodeNoteOff, encodeNoteOn } from "../midi/midi-utils.js";
 import { parseMidiMessage } from "../midi/midi-parser.js";
 
 export class PointerInput {
-    constructor({ router, appState, root }) {
+    constructor({ router, appState, root, scroll, piano }) {
         this.router = router;
         this.appState = appState;
         this.root = root;
+        this.scroll = scroll;
+        this.piano = piano;
         this.pointers = new Map();
+        this.panning = false;
+        this.panLast = 0;
         this.onDown = this.onDown.bind(this);
         this.onMove = this.onMove.bind(this);
         this.onUp = this.onUp.bind(this);
@@ -28,6 +32,7 @@ export class PointerInput {
         for (const pointerId of [...this.pointers.keys()]) {
             this.#release(pointerId);
         }
+        this.panning = false;
     }
 
     onDown(event) {
@@ -39,18 +44,39 @@ export class PointerInput {
         } catch {
             /* capture optional */
         }
+        this.pointers.set(event.pointerId, {
+            note: null,
+            velocity: 0,
+            x: event.clientX,
+            y: event.clientY,
+        });
+        if (this.pointers.size >= 2 && this.piano?.canPan()) {
+            this.#beginPan();
+            return;
+        }
+        if (this.panning) {
+            this.#updatePan();
+            return;
+        }
         const note = Number(key.dataset.note);
         this.#press(event.pointerId, note, this.#velocity(event, key));
     }
 
     onMove(event) {
-        if (!this.pointers.has(event.pointerId)) return;
+        const rec = this.pointers.get(event.pointerId);
+        if (!rec) return;
+        rec.x = event.clientX;
+        rec.y = event.clientY;
+        if (this.panning || this.pointers.size >= 2) {
+            if (!this.panning && this.piano?.canPan()) this.#beginPan();
+            this.#updatePan();
+            return;
+        }
         const el = document.elementFromPoint(event.clientX, event.clientY);
         const key = el?.closest?.(".key");
         const note = key ? Number(key.dataset.note) : null;
-        const prev = this.pointers.get(event.pointerId);
-        if (note === prev.note) return;
-        this.#release(event.pointerId);
+        if (note === rec.note) return;
+        this.#releaseNote(event.pointerId);
         if (note != null && key) {
             this.#press(event.pointerId, note, this.#velocity(event, key));
         }
@@ -59,10 +85,39 @@ export class PointerInput {
     onUp(event) {
         if (!this.pointers.has(event.pointerId)) return;
         this.#release(event.pointerId);
+        if (this.pointers.size === 0) this.panning = false;
+        else if (this.panning) this.#updatePan(true);
+    }
+
+    #beginPan() {
+        for (const id of [...this.pointers.keys()]) {
+            const rec = this.pointers.get(id);
+            if (rec?.note != null) this.#releaseNote(id);
+        }
+        this.panning = true;
+        this.panLast = this.#centroidX();
+    }
+
+    #updatePan(resetOnly = false) {
+        const now = this.#centroidX();
+        if (!resetOnly) this.piano?.panBy(now - this.panLast);
+        this.panLast = now;
+    }
+
+    #centroidX() {
+        if (!this.scroll || !this.pointers.size) return 0;
+        let sum = 0;
+        for (const rec of this.pointers.values()) {
+            sum += pointerLocalX(this.scroll, rec.x, rec.y);
+        }
+        return sum / this.pointers.size;
     }
 
     #press(pointerId, note, velocity) {
-        this.pointers.set(pointerId, { note, velocity });
+        const rec = this.pointers.get(pointerId) || { x: 0, y: 0 };
+        rec.note = note;
+        rec.velocity = velocity;
+        this.pointers.set(pointerId, rec);
         const raw = encodeNoteOn(0, note, velocity);
         parseMidiMessage(raw, {
             timestamp: performance.now(),
@@ -74,10 +129,16 @@ export class PointerInput {
     }
 
     #release(pointerId) {
-        const prev = this.pointers.get(pointerId);
+        this.#releaseNote(pointerId);
         this.pointers.delete(pointerId);
-        if (!prev) return;
-        const raw = encodeNoteOff(0, prev.note, 64);
+    }
+
+    #releaseNote(pointerId) {
+        const prev = this.pointers.get(pointerId);
+        if (!prev || prev.note == null) return;
+        const note = prev.note;
+        prev.note = null;
+        const raw = encodeNoteOff(0, note, 64);
         parseMidiMessage(raw, {
             timestamp: performance.now(),
             sourceId: SOURCE_POINTER,

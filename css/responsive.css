@@ -152,13 +152,27 @@ html.is-play-landscape .piano-section {
   padding: 4px 10px 8px;
 }
 
+html.is-play-landscape .piano-nav {
+  flex-shrink: 0;
+}
+
 html.is-play-landscape .piano-scroll {
   flex: 1;
   min-height: 0;
 }
 
-html.is-play-landscape .piano {
+html.is-play-landscape .piano-band {
   height: 100%;
+}
+
+html.is-play-landscape .piano-grip {
+  flex-basis: 32px;
+}
+
+html.is-play-landscape .piano {
+  flex: 1;
+  min-height: 0;
+  height: auto;
 }
 
 html.is-forced-rotate,

@@ -88,6 +88,7 @@ export class MobilePlay {
         }
         if (tasks.length) await Promise.allSettled(tasks);
         this.#onOrientation();
+        eventBus.emit("ui:landscape-play", true);
     }
 
     async exit() {
@@ -107,6 +108,7 @@ export class MobilePlay {
             logger.debug("exit fullscreen skipped", err);
         }
         this.#onOrientation();
+        eventBus.emit("ui:landscape-play", false);
     }
 
     #onOrientation() {

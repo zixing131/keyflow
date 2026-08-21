@@ -112,8 +112,15 @@
           <span id="led-soft" class="led" data-i18n="toolbar.soft">Soft</span>
         </div>
       </div>
+      <div id="piano-nav" class="piano-nav" hidden role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="piano-nav-keys" class="piano-nav-keys"></div>
+        <div id="piano-nav-window" class="piano-nav-window"></div>
+      </div>
       <div id="piano-scroll" class="piano-scroll">
-        <div id="piano" class="piano"></div>
+        <div id="piano-band" class="piano-band">
+          <div id="piano-grip" class="piano-grip" hidden></div>
+          <div id="piano" class="piano"></div>
+        </div>
       </div>
     </section>
 

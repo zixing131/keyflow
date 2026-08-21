@@ -140,3 +140,13 @@ export function applyVelocityCurve(velocity, curve, fixedVelocity = 100) {
 export function unique(list) {
     return [...new Set(list)];
 }
+
+/** Map a pointer into an element's local X, including CSS-rotated mobile play. */
+export function pointerLocalX(el, clientX, clientY) {
+    if (!el) return 0;
+    const r = el.getBoundingClientRect();
+    if (r.height > r.width) {
+        return ((clientY - r.top) / Math.max(1, r.height)) * el.clientWidth;
+    }
+    return ((clientX - r.left) / Math.max(1, r.width)) * el.clientWidth;
+}

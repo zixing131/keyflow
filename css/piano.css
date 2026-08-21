@@ -32,6 +32,72 @@
   background: color-mix(in srgb, var(--accent-2) 12%, transparent);
 }
 
+.piano-nav {
+  position: relative;
+  height: 38px;
+  margin-bottom: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  background: color-mix(in srgb, var(--bg-elev-2) 88%, transparent);
+  user-select: none;
+}
+
+.piano-nav:active {
+  cursor: grabbing;
+}
+
+.piano-nav-keys {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.piano-nav-key {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  border-radius: 1px;
+}
+
+.piano-nav-key.is-white {
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+.piano-nav-key.is-black {
+  top: 6px;
+  bottom: 42%;
+  background: color-mix(in srgb, var(--text) 55%, transparent);
+  z-index: 1;
+}
+
+.piano-nav-window {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  pointer-events: none;
+}
+
+.piano-nav-window::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 4px;
+  transform: translate(-50%, -50%);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--accent) 80%, white);
+  box-shadow:
+    0 -6px 0 color-mix(in srgb, var(--accent) 55%, white),
+    0 6px 0 color-mix(in srgb, var(--accent) 55%, white);
+}
+
 .piano-scroll {
   overflow-x: auto;
   overflow-y: hidden;
@@ -39,11 +105,50 @@
   border-radius: 12px;
   background: linear-gradient(#0a0c11, #12151c);
   touch-action: pan-x;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 html[data-theme-resolved="light"] .piano-scroll {
   background: linear-gradient(#d7dee8, #cfd7e3);
+}
+
+.piano-band {
+  min-width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.piano-grip {
+  flex: 0 0 28px;
+  touch-action: none;
+  cursor: grab;
+  background: linear-gradient(#1a2030, #141a26);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+
+.piano-grip::after {
+  content: "";
+  display: block;
+  width: 48px;
+  height: 4px;
+  margin: 12px auto 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+  box-shadow:
+    -10px 0 0 color-mix(in srgb, var(--muted) 40%, transparent),
+    10px 0 0 color-mix(in srgb, var(--muted) 40%, transparent);
+}
+
+.piano-grip.is-dragging,
+.piano-grip:active {
+  cursor: grabbing;
+}
+
+html[data-theme-resolved="light"] .piano-grip {
+  background: linear-gradient(#e7edf5, #d7dee8);
 }
 
 .piano {

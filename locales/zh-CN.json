@@ -49,7 +49,9 @@
   },
   "piano": {
     "keys": "{count} 键",
-    "range": "{low} – {high}"
+    "range": "{low} – {high}",
+    "pan": "拖动切换音区",
+    "grip": "左右拖动键盘"
   },
   "monitor": {
     "title": "MIDI 监视器",

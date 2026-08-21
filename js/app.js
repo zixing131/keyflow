@@ -129,6 +129,11 @@ async function boot() {
         root: $("#piano"),
         scroll: $("#piano-scroll"),
         meta: $("#piano-meta"),
+        band: $("#piano-band"),
+        grip: $("#piano-grip"),
+        nav: $("#piano-nav"),
+        navKeys: $("#piano-nav-keys"),
+        navWindow: $("#piano-nav-window"),
     });
     piano.render();
     refreshProfileCache().catch((err) => logger.warn("profile cache", err));
@@ -137,6 +142,8 @@ async function boot() {
         router,
         appState,
         pianoRoot: $("#piano"),
+        pianoScroll: $("#piano-scroll"),
+        piano,
     });
     inputs.start();
 
