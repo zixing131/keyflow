@@ -1,0 +1,22 @@
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  padding: 12px 0 4px;
+}
+
+.settings-grid .field {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.settings-grid input[type="range"] {
+  width: 100%;
+}
+
+.modal-settings .settings-tabs {
+  border-bottom: 1px solid var(--line-soft);
+  flex-shrink: 0;
+}

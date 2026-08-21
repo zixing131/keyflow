@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0e12">
+  <title>KeyFlow — Web MIDI Piano & Studio</title>
+  <meta name="description" content="KeyFlow — Web MIDI Piano & Studio">
+  <link rel="icon" href="./assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./css/themes.css">
+  <link rel="stylesheet" href="./css/main.css">
+  <link rel="stylesheet" href="./css/piano.css">
+  <link rel="stylesheet" href="./css/panels.css">
+  <link rel="stylesheet" href="./css/settings.css">
+  <link rel="stylesheet" href="./css/responsive.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="./assets/icons/logo.svg" width="32" height="32" alt="">
+        <div>
+          <h1 data-i18n="app.title">KeyFlow</h1>
+          <p data-i18n="app.subtitle">Web MIDI Piano & Studio</p>
+        </div>
+      </div>
+      <div id="midi-status" class="midi-status"></div>
+      <div class="topbar-actions">
+        <button type="button" id="btn-connect-midi" class="btn" data-i18n="midi.connect">Connect MIDI</button>
+        <label class="sr-only" for="select-language" data-i18n="settings.language">Language</label>
+        <select id="select-language" class="select">
+          <option value="zh-CN">简体中文</option>
+          <option value="en-US">English</option>
+        </select>
+        <label class="sr-only" for="select-theme" data-i18n="settings.theme">Theme</label>
+        <select id="select-theme" class="select">
+          <option value="system" data-i18n="settings.themeSystem">System</option>
+          <option value="light" data-i18n="settings.themeLight">Light</option>
+          <option value="dark" data-i18n="settings.themeDark">Dark</option>
+        </select>
+        <button type="button" id="btn-open-settings" class="btn" data-i18n="nav.settings">Settings</button>
+        <button type="button" id="btn-panic" class="btn btn-panic" data-i18n="actions.panic">PANIC</button>
+      </div>
+    </header>
+
+    <div id="audio-banner" class="banner" hidden data-i18n="errors.audioSuspended">Click anywhere to enable audio</div>
+    <div id="midi-unsupported" class="banner banner-warn" hidden>
+      <span data-i18n="midi.unsupported">Web MIDI is not available</span>
+      <span data-i18n="midi.unsupportedHint">Computer keyboard still works.</span>
+    </div>
+
+    <section class="toolbar">
+      <label class="field">
+        <span data-i18n="midi.input">MIDI Input</span>
+        <select id="select-midi-input" class="select"></select>
+      </label>
+      <label class="field">
+        <span data-i18n="midi.output">MIDI Output</span>
+        <select id="select-midi-output" class="select"></select>
+      </label>
+      <label class="field">
+        <span data-i18n="midi.channel">Channel</span>
+        <select id="toolbar-channel" class="select" data-channels="omni" data-setting-sync="midi.channel"></select>
+      </label>
+      <label class="field">
+        <span data-i18n="toolbar.preset">Keyboard</span>
+        <select id="toolbar-preset" class="select"></select>
+      </label>
+      <label class="field">
+        <span data-i18n="toolbar.zoom">Zoom</span>
+        <select id="toolbar-zoom" class="select"></select>
+      </label>
+      <label class="field checkbox">
+        <input type="checkbox" id="toolbar-follow" checked>
+        <span data-i18n="toolbar.follow">Follow notes</span>
+      </label>
+      <div class="field cluster">
+        <span data-i18n="toolbar.octave">Octave</span>
+        <button type="button" id="btn-oct-down" class="btn btn-icon">−</button>
+        <strong id="toolbar-oct-value" class="mono">C4</strong>
+        <button type="button" id="btn-oct-up" class="btn btn-icon">+</button>
+      </div>
+      <div class="field cluster">
+        <span data-i18n="toolbar.transpose">Transpose</span>
+        <button type="button" id="btn-tr-12-down" class="btn btn-icon">−12</button>
+        <button type="button" id="btn-tr-down" class="btn btn-icon">−1</button>
+        <strong id="toolbar-tr-value" class="mono">0</strong>
+        <button type="button" id="btn-tr-up" class="btn btn-icon">+1</button>
+        <button type="button" id="btn-tr-12-up" class="btn btn-icon">+12</button>
+      </div>
+      <label class="field">
+        <span><span data-i18n="toolbar.velocity">Velocity</span> <span id="toolbar-vel-value">100</span></span>
+        <input id="toolbar-velocity" type="range" min="1" max="127" value="100">
+      </label>
+      <label class="field grow">
+        <span data-i18n="toolbar.pitchBend">Pitch Bend</span>
+        <input id="toolbar-pitchbend" type="range" min="-8192" max="8191" value="0">
+      </label>
+    </section>
+
+    <section class="piano-section">
+      <div class="piano-meta-row">
+        <div id="piano-meta" class="piano-meta"></div>
+        <div class="pedals">
+          <span id="led-sustain" class="led" data-i18n="toolbar.sustain">Sustain</span>
+          <span id="led-sostenuto" class="led" data-i18n="toolbar.sostenuto">Sostenuto</span>
+          <span id="led-soft" class="led" data-i18n="toolbar.soft">Soft</span>
+        </div>
+      </div>
+      <div id="piano-scroll" class="piano-scroll">
+        <div id="piano" class="piano"></div>
+      </div>
+    </section>
+
+    <section class="workspace">
+      <nav class="workspace-tabs">
+        <button type="button" class="tab is-active" data-panel="monitor" data-i18n="nav.monitor">MIDI Monitor</button>
+        <button type="button" class="tab" data-panel="simulator" data-i18n="nav.simulator">MIDI Simulator</button>
+        <button type="button" class="tab" data-panel="mapping" data-i18n="nav.mapping">Keyboard Mapping</button>
+      </nav>
+
+      <div class="workspace-body">
+        <div class="panel" data-workspace-panel="monitor">
+          <div class="panel-toolbar">
+            <div class="filters">
+              <label><input type="checkbox" id="filter-notes" checked> <span data-i18n="monitor.notes">Notes</span></label>
+              <label><input type="checkbox" id="filter-cc" checked> <span data-i18n="monitor.cc">CC</span></label>
+              <label><input type="checkbox" id="filter-pitchBend" checked> <span data-i18n="monitor.pitchBend">Pitch Bend</span></label>
+              <label><input type="checkbox" id="filter-aftertouch" checked> <span data-i18n="monitor.aftertouch">Aftertouch</span></label>
+              <label><input type="checkbox" id="filter-program" checked> <span data-i18n="monitor.program">Program</span></label>
+              <label><input type="checkbox" id="filter-sysex" checked> <span data-i18n="monitor.sysex">SysEx</span></label>
+              <label><input type="checkbox" id="filter-system" checked> <span data-i18n="monitor.system">System</span></label>
+              <label class="field inline">
+                <span data-i18n="monitor.ch">Ch</span>
+                <select id="monitor-filter-channel" data-channels="all"></select>
+              </label>
+            </div>
+            <div class="panel-actions">
+              <button type="button" id="btn-monitor-pause" class="btn btn-small" data-i18n="monitor.pause">Pause</button>
+              <button type="button" id="btn-monitor-clear" class="btn btn-small" data-i18n="monitor.clear">Clear</button>
+              <button type="button" id="btn-monitor-copy" class="btn btn-small" data-i18n="monitor.copy">Copy</button>
+              <button type="button" id="btn-monitor-export" class="btn btn-small" data-i18n="monitor.export">Export</button>
+            </div>
+          </div>
+          <div class="table-wrap monitor-log">
+            <p id="monitor-empty" class="empty" data-i18n="monitor.empty">No MIDI events yet.</p>
+            <table class="monitor-table">
+              <thead>
+                <tr>
+                  <th data-i18n="monitor.time">Time</th>
+                  <th data-i18n="monitor.device">Device</th>
+                  <th data-i18n="monitor.ch">Ch</th>
+                  <th data-i18n="monitor.type">Type</th>
+                  <th data-i18n="monitor.data">Data</th>
+                  <th data-i18n="monitor.raw">Raw</th>
+                </tr>
+              </thead>
+              <tbody id="monitor-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" data-workspace-panel="simulator" hidden>
+          <p class="hint" data-i18n="sim.hint">Simulator builds raw MIDI bytes.</p>
+          <div class="sim-grid">
+            <section class="card">
+              <h3 data-i18n="sim.note">Note</h3>
+              <label class="field"><span data-i18n="sim.channel">Channel</span>
+                <select id="sim-channel" data-channels="plain"></select>
+              </label>
+              <label class="field"><span data-i18n="sim.note">Note</span>
+                <input id="sim-note" type="number" min="0" max="127" value="60">
+              </label>
+              <label class="field"><span> </span>
+                <input id="sim-note-name" type="text" value="C4">
+              </label>
+              <label class="field"><span data-i18n="sim.velocity">Velocity</span>
+                <input id="sim-velocity" type="number" min="1" max="127" value="100">
+              </label>
+              <div class="row-actions">
+                <button type="button" id="sim-note-on" class="btn" data-i18n="sim.noteOn">Note On</button>
+                <button type="button" id="sim-note-off" class="btn" data-i18n="sim.noteOff">Note Off</button>
+              </div>
+            </section>
+
+            <section class="card">
+              <h3 data-i18n="sim.cc">Control Change</h3>
+              <label class="field"><span data-i18n="sim.ccNumber">CC</span>
+                <input id="sim-cc" type="number" min="0" max="127" value="64">
+              </label>
+              <label class="field"><span data-i18n="sim.value">Value</span>
+                <input id="sim-cc-value" type="number" min="0" max="127" value="127">
+              </label>
+              <button type="button" id="sim-cc-send" class="btn" data-i18n="sim.send">Send</button>
+            </section>
+
+            <section class="card">
+              <h3 data-i18n="sim.pitchBend">Pitch Bend</h3>
+              <input id="sim-pitchbend" type="range" min="0" max="16383" value="8192">
+              <div class="row-actions">
+                <span id="sim-pitchbend-value" class="mono">8192</span>
+                <button type="button" id="sim-pb-center" class="btn btn-small">8192</button>
+              </div>
+            </section>
+
+            <section class="card">
+              <h3 data-i18n="sim.program">Program Change</h3>
+              <input id="sim-program" type="number" min="0" max="127" value="0">
+              <button type="button" id="sim-pc-send" class="btn" data-i18n="sim.send">Send</button>
+            </section>
+
+            <section class="card">
+              <h3 data-i18n="sim.channelPressure">Channel Pressure</h3>
+              <input id="sim-channel-pressure" type="number" min="0" max="127" value="0">
+              <button type="button" id="sim-cp-send" class="btn" data-i18n="sim.send">Send</button>
+            </section>
+
+            <section class="card">
+              <h3 data-i18n="sim.polyAftertouch">Poly Aftertouch</h3>
+              <label class="field"><span data-i18n="sim.note">Note</span>
+                <input id="sim-poly-note" type="number" min="0" max="127" value="60">
+              </label>
+              <label class="field"><span data-i18n="sim.pressure">Pressure</span>
+                <input id="sim-poly-pressure" type="number" min="0" max="127" value="80">
+              </label>
+              <button type="button" id="sim-poly-send" class="btn" data-i18n="sim.send">Send</button>
+            </section>
+
+            <section class="card">
+              <h3 data-i18n="sim.rawHex">Raw hex</h3>
+              <input id="sim-hex" class="mono" data-i18n-placeholder="sim.rawHex" placeholder="90 3C 64">
+              <button type="button" id="sim-hex-send" class="btn" data-i18n="sim.sendRaw">Send raw</button>
+            </section>
+
+            <section class="card">
+              <h3 data-i18n="sim.profile">Virtual keyboard</h3>
+              <select id="sim-profile" class="select"></select>
+              <div class="row-actions">
+                <label class="field"><span data-i18n="sim.lowest">Lowest</span>
+                  <input id="sim-custom-min" type="number" min="0" max="127" value="41">
+                </label>
+                <label class="field"><span data-i18n="sim.highest">Highest</span>
+                  <input id="sim-custom-max" type="number" min="0" max="127" value="83">
+                </label>
+              </div>
+              <button type="button" id="sim-apply-profile" class="btn" data-i18n="sim.applyProfile">Apply to piano</button>
+            </section>
+          </div>
+        </div>
+
+        <div class="panel" data-workspace-panel="mapping" hidden>
+          <div class="panel-toolbar">
+            <label class="field inline">
+              <span data-i18n="mapping.action">Action</span>
+              <select id="mapping-add-type"></select>
+            </label>
+            <label class="field inline">
+              <span data-i18n="mapping.offset">Offset</span>
+              <input id="mapping-add-offset" type="number" value="0">
+            </label>
+            <button type="button" id="mapping-add" class="btn btn-small" data-i18n="mapping.add">Add</button>
+            <button type="button" id="mapping-reset" class="btn btn-small" data-i18n="mapping.reset">Reset</button>
+            <button type="button" id="mapping-export" class="btn btn-small" data-i18n="mapping.export">Export</button>
+            <button type="button" id="mapping-import" class="btn btn-small" data-i18n="mapping.import">Import</button>
+            <input id="mapping-import-file" type="file" accept="application/json" hidden>
+          </div>
+          <div class="table-wrap">
+            <table class="monitor-table">
+              <thead>
+                <tr>
+                  <th data-i18n="mapping.action">Action</th>
+                  <th data-i18n="mapping.key">Key</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="mapping-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toasts" class="toasts"></div>
+
+  <div id="modal-settings" class="modal modal-settings" hidden>
+    <div class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-head">
+        <h2 id="settings-title" data-i18n="settings.title">Settings</h2>
+        <button type="button" id="btn-close-settings" class="btn btn-ghost btn-icon" data-i18n="ui.close" data-i18n-aria="ui.close">Close</button>
+      </div>
+      <div class="settings-tabs">
+        <button type="button" class="tab is-active" data-settings-tab="general" data-i18n="settings.general">General</button>
+        <button type="button" class="tab" data-settings-tab="midi" data-i18n="settings.midi">MIDI</button>
+        <button type="button" class="tab" data-settings-tab="keyboard" data-i18n="settings.keyboardProfile">Keyboard</button>
+        <button type="button" class="tab" data-settings-tab="computer" data-i18n="settings.computerKeyboard">Computer Keyboard</button>
+        <button type="button" class="tab" data-settings-tab="audio" data-i18n="settings.audio">Audio</button>
+        <button type="button" class="tab" data-settings-tab="developer" data-i18n="settings.developer">Developer</button>
+      </div>
+      <div class="modal-body">
+        <div data-settings-panel="general" class="settings-grid">
+          <label class="field"><span data-i18n="settings.language">Language</span>
+            <select id="setting-language">
+              <option value="zh-CN">简体中文</option>
+              <option value="en-US">English</option>
+            </select>
+          </label>
+          <label class="field"><span data-i18n="settings.theme">Theme</span>
+            <select id="setting-theme">
+              <option value="system" data-i18n="settings.themeSystem">System</option>
+              <option value="light" data-i18n="settings.themeLight">Light</option>
+              <option value="dark" data-i18n="settings.themeDark">Dark</option>
+            </select>
+          </label>
+          <label class="field"><span data-i18n="settings.startScreen">Start panel</span>
+            <select id="setting-start-panel">
+              <option value="monitor" data-i18n="nav.monitor">Monitor</option>
+              <option value="simulator" data-i18n="nav.simulator">Simulator</option>
+              <option value="mapping" data-i18n="nav.mapping">Mapping</option>
+            </select>
+          </label>
+        </div>
+
+        <div data-settings-panel="midi" class="settings-grid" hidden>
+          <label class="field checkbox"><input id="setting-thru" type="checkbox"> <span data-i18n="midi.thru">MIDI Thru</span></label>
+          <label class="field checkbox"><input id="setting-sysex" type="checkbox"> <span data-i18n="midi.sysex">Enable SysEx</span></label>
+          <label class="field"><span data-i18n="midi.channel">Channel</span>
+            <select id="setting-channel" data-channels="omni"></select>
+          </label>
+          <label class="field"><span data-i18n="settings.velocityCurve">Velocity curve</span>
+            <select id="setting-velocity-curve">
+              <option value="linear" data-i18n="settings.curveLinear">Linear</option>
+              <option value="soft" data-i18n="settings.curveSoft">Soft</option>
+              <option value="hard" data-i18n="settings.curveHard">Hard</option>
+              <option value="fixed" data-i18n="settings.curveFixed">Fixed</option>
+            </select>
+          </label>
+          <label class="field"><span data-i18n="settings.fixedVelocity">Fixed velocity</span>
+            <input id="setting-fixed-velocity" type="range" min="1" max="127" value="100">
+          </label>
+          <label class="field"><span data-i18n="settings.pitchBendRange">Pitch bend range</span>
+            <select id="setting-pb-range">
+              <option value="1">±1</option>
+              <option value="2">±2</option>
+              <option value="12">±12</option>
+              <option value="24">±24</option>
+            </select>
+          </label>
+        </div>
+
+        <div data-settings-panel="keyboard" class="settings-grid" hidden>
+          <label class="field"><span data-i18n="settings.preset">Preset</span>
+            <select id="setting-preset"></select>
+          </label>
+          <label class="field"><span data-i18n="settings.lowestKey">Lowest</span>
+            <input id="setting-min-note" type="number" min="0" max="127">
+            <input id="setting-min-name" type="text">
+          </label>
+          <label class="field"><span data-i18n="settings.highestKey">Highest</span>
+            <input id="setting-max-note" type="number" min="0" max="127">
+            <input id="setting-max-name" type="text">
+          </label>
+          <label class="field"><span><span data-i18n="toolbar.transpose">Transpose</span> <span id="setting-transpose-value">0</span></span>
+            <input id="setting-transpose" type="range" min="-48" max="48" value="0">
+          </label>
+          <label class="field"><span data-i18n="settings.displayMode">Display</span>
+            <select id="setting-display-mode">
+              <option value="device" data-i18n="settings.displayDevice">Device</option>
+              <option value="extended" data-i18n="settings.displayExtended">Extended</option>
+              <option value="full" data-i18n="settings.displayFull">Full piano</option>
+              <option value="custom" data-i18n="settings.displayCustom">Custom</option>
+            </select>
+          </label>
+          <label class="field"><span data-i18n="settings.displayCustom">Custom display</span>
+            <input id="setting-display-min" type="number" min="0" max="127">
+            <input id="setting-display-max" type="number" min="0" max="127">
+          </label>
+          <div class="row-actions">
+            <button type="button" id="btn-detect-range" class="btn" data-i18n="settings.detectRange">Detect range</button>
+            <button type="button" id="btn-save-profile" class="btn" data-i18n="settings.saveProfile">Save profile</button>
+          </div>
+        </div>
+
+        <div data-settings-panel="computer" class="settings-grid" hidden>
+          <label class="field"><span><span data-i18n="settings.baseNote">Base note</span> <span id="setting-base-name">C4</span></span>
+            <input id="setting-base-note" type="number" min="0" max="127" value="60">
+          </label>
+          <label class="field"><span data-i18n="settings.defaultVelocity">Default velocity</span>
+            <input id="setting-computer-velocity" type="range" min="1" max="127" value="100">
+          </label>
+        </div>
+
+        <div data-settings-panel="audio" class="settings-grid" hidden>
+          <label class="field"><span data-i18n="settings.masterVolume">Master volume</span>
+            <input id="setting-volume" type="range" min="0" max="1" step="0.01">
+          </label>
+          <label class="field"><span data-i18n="settings.attack">Attack</span>
+            <input id="setting-attack" type="range" min="0.001" max="1" step="0.001">
+          </label>
+          <label class="field"><span data-i18n="settings.decay">Decay</span>
+            <input id="setting-decay" type="range" min="0.01" max="2" step="0.01">
+          </label>
+          <label class="field"><span data-i18n="settings.sustainLevel">Sustain</span>
+            <input id="setting-sustain" type="range" min="0" max="1" step="0.01">
+          </label>
+          <label class="field"><span data-i18n="settings.release">Release</span>
+            <input id="setting-release" type="range" min="0.02" max="4" step="0.01">
+          </label>
+          <label class="field"><span data-i18n="settings.polyphony">Polyphony</span>
+            <select id="setting-polyphony"></select>
+          </label>
+        </div>
+
+        <div data-settings-panel="developer" class="settings-grid" hidden>
+          <label class="field checkbox"><input id="setting-debug" type="checkbox"> <span data-i18n="settings.debugLogging">Debug logging</span></label>
+          <button type="button" id="btn-reset-settings" class="btn" data-i18n="settings.resetLocal">Reset defaults</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-detect" class="modal" hidden>
+    <div class="modal-card">
+      <h2 data-i18n="detect.title">Detect keyboard range</h2>
+      <p id="detect-text"></p>
+      <p id="detect-result" hidden></p>
+      <div class="row-actions">
+        <button type="button" id="btn-detect-retry" class="btn" data-i18n="detect.retry">Retry</button>
+        <button type="button" id="btn-detect-save" class="btn" data-i18n="detect.save" disabled>Save</button>
+        <button type="button" id="btn-detect-cancel" class="btn btn-ghost" data-i18n="detect.cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

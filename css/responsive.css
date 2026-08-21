@@ -1,0 +1,16 @@
+@media (max-width: 1100px) {
+  .brand p { display: none; }
+  :root { --piano-h: 160px; }
+}
+
+@media (max-width: 860px) {
+  .topbar { height: auto; min-height: 48px; flex-wrap: wrap; padding: 8px 12px; }
+  .topbar-actions { width: 100%; }
+  :root { --piano-h: 142px; }
+  .toolbar { flex-wrap: wrap; }
+}
+
+@media (max-width: 640px) {
+  .midi-status { display: none; }
+  .btn-panic { margin-left: auto; }
+}

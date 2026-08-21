@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>KeyFlow Core Tests</title>
+  <style>
+    body { font-family: ui-monospace, monospace; background: #111; color: #eee; padding: 24px; }
+    .ok { color: #3ecf8e; }
+    .fail { color: #ff4d6d; }
+  </style>
+</head>
+<body>
+  <h1>KeyFlow Core Tests</h1>
+  <pre id="out"></pre>
+  <script type="module">
+    import { runKeyFlowTests } from "./core-tests.js";
+    const out = document.getElementById("out");
+    let passed = 0;
+    let failed = 0;
+    const lines = [];
+    const assert = {
+      equal(a, b, msg) {
+        if (a === b) { passed += 1; lines.push("ok  " + msg); }
+        else { failed += 1; lines.push("FAIL " + msg + " :: " + JSON.stringify(a) + " !== " + JSON.stringify(b)); }
+      },
+      ok(v, msg) {
+        if (v) { passed += 1; lines.push("ok  " + msg); }
+        else { failed += 1; lines.push("FAIL " + msg); }
+      },
+    };
+    try {
+      runKeyFlowTests(assert);
+    } catch (err) {
+      failed += 1;
+      lines.push("FAIL exception " + err.stack);
+    }
+    lines.push("");
+    lines.push(failed ? ("FAILED " + failed + " / " + (passed + failed)) : ("ALL PASSED " + passed));
+    out.textContent = lines.join("\n");
+    out.className = failed ? "fail" : "ok";
+  </script>
+</body>
+</html>

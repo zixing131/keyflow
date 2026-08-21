@@ -1,0 +1,121 @@
+.piano-section {
+  flex-shrink: 0;
+  padding: 8px 14px 0;
+}
+
+.piano-meta-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pedals {
+  display: flex;
+  gap: 6px;
+}
+
+.led {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.led.is-on {
+  border-color: var(--accent-2);
+  color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 12%, transparent);
+}
+
+.piano-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(#0a0c11, #12151c);
+  touch-action: pan-x;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+html[data-theme-resolved="light"] .piano-scroll {
+  background: linear-gradient(#d7dee8, #cfd7e3);
+}
+
+.piano {
+  position: relative;
+  height: var(--piano-h);
+  min-width: 100%;
+  user-select: none;
+  touch-action: none;
+}
+
+.piano-whites,
+.piano-blacks {
+  position: absolute;
+  inset: 0;
+}
+
+.piano-blacks {
+  z-index: 2;
+  pointer-events: none;
+}
+
+.key {
+  position: absolute;
+  top: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+
+.key-white {
+  height: 100%;
+  background: linear-gradient(#fff, var(--key-white));
+  border-right: 1px solid #c8ced8;
+  border-bottom: 5px solid #c3c9d4;
+  border-radius: 0 0 5px 5px;
+}
+
+.key-black {
+  pointer-events: auto;
+  height: 61%;
+  background: linear-gradient(#3a4154, var(--key-black));
+  border-radius: 0 0 4px 4px;
+  box-shadow: inset 0 -7px 0 rgba(0, 0, 0, 0.35);
+  z-index: 3;
+}
+
+.key-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  text-align: center;
+  font-size: 9px;
+  color: #667086;
+  pointer-events: none;
+}
+
+.key-black .key-label {
+  display: none;
+}
+
+.key-white.is-active {
+  background: linear-gradient(#d7ecff, var(--key-active));
+  border-bottom-color: #2a7ccc;
+}
+
+.key-black.is-active {
+  background: linear-gradient(#5aa7ff, var(--key-active-black));
+}
+
+.key:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
