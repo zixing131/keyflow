@@ -66,12 +66,21 @@ export const KEYBOARD_PRESETS = [
 export const DEFAULT_PRESET_ID = "61-standard";
 
 export const DEFAULT_AUDIO = {
+    masterVolume: 0.9,
+    attack: 0.004,
+    decay: 1.15,
+    sustain: 0.16,
+    release: 0.36,
+    polyphony: 128,
+};
+
+/** Previous organ-like defaults — migrate untouched installs to the piano voice. */
+export const LEGACY_AUDIO_DEFAULTS = {
     masterVolume: 0.72,
     attack: 0.006,
     decay: 0.16,
     sustain: 0.62,
     release: 0.32,
-    polyphony: 128,
 };
 
 export const DEFAULT_MIDI = {

@@ -153,6 +153,6 @@ export class PointerInput {
         if (event.pointerType === "mouse") return fallback;
         const rect = keyEl.getBoundingClientRect();
         const t = clamp((event.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
-        return clampVelocity(1 + t * 126) || 1;
+        return clampVelocity(fallback * (0.72 + t * 0.28)) || fallback;
     }
 }

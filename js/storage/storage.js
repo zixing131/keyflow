@@ -3,6 +3,7 @@ import {
     DEFAULT_KEYBOARD_MAPPING,
     DEFAULT_MIDI,
     DEFAULT_UI,
+    LEGACY_AUDIO_DEFAULTS,
     STORAGE_KEYS,
 } from "../config.js";
 import { clone, deepMerge } from "../utils/helpers.js";
@@ -45,7 +46,15 @@ function parseJson(raw, fallback, key) {
 
 export const storage = {
     loadAudio() {
-        return parseJson(safeGet(STORAGE_KEYS.audio), DEFAULT_AUDIO, STORAGE_KEYS.audio);
+        const audio = parseJson(safeGet(STORAGE_KEYS.audio), DEFAULT_AUDIO, STORAGE_KEYS.audio);
+        const legacy = LEGACY_AUDIO_DEFAULTS;
+        const untouched =
+            audio.masterVolume === legacy.masterVolume
+            && audio.attack === legacy.attack
+            && audio.decay === legacy.decay
+            && audio.sustain === legacy.sustain
+            && audio.release === legacy.release;
+        return untouched ? clone(DEFAULT_AUDIO) : audio;
     },
 
     loadMidi() {

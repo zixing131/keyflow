@@ -4,6 +4,7 @@ import { buildKeyboardLayout, computeDisplayRange } from "../js/utils/keyboard-l
 import { keyCount } from "../js/config.js";
 import { EVENT_TYPES } from "../js/midi/midi-utils.js";
 import { pointerLocalX } from "../js/utils/helpers.js";
+import { pianoVelocityGain } from "../js/audio/voice-manager.js";
 
 export function runKeyFlowTests(assert) {
     const parsed = parseMidiMessage([0x90, 0x3c, 0x64]);
@@ -85,4 +86,11 @@ export function runKeyFlowTests(assert) {
         getBoundingClientRect: () => ({ left: 0, top: 20, width: 40, height: 800 }),
     };
     assert.equal(pointerLocalX(tall, 10, 420), 400, "pointerLocalX uses clientY when rotated");
+
+    const keyGain = pianoVelocityGain(100);
+    const midiSoft = pianoVelocityGain(64);
+    const midiHard = pianoVelocityGain(127);
+    assert.ok(keyGain > 0.8 && keyGain < 1.01, "computer-key velocity 100 stays loud");
+    assert.ok(midiSoft / keyGain > 0.85, "typical MIDI velocity is close to on-screen keys");
+    assert.ok(midiHard / keyGain < 1.2, "full MIDI velocity is not much louder than keys");
 }
