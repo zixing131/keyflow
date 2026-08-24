@@ -31,6 +31,7 @@ export class PianoView {
         this.centerOnNextZoom = false;
 
         eventBus.on("midi:performance", (ev) => this.#onEvent(ev));
+        eventBus.on("score:guide", (ev) => this.#onGuide(ev));
         eventBus.on("app:panic", () => this.clearActive());
         eventBus.on("ui:landscape-play", (on) => {
             this.centerOnNextZoom = Boolean(on);
@@ -68,6 +69,7 @@ export class PianoView {
         this.layout = buildKeyboardLayout(range.minNote, range.maxNote);
         this.root.innerHTML = "";
         this.keys.clear();
+        this.sources.clear();
         const whites = document.createElement("div");
         whites.className = "piano-whites";
         const blacks = document.createElement("div");
@@ -155,7 +157,14 @@ export class PianoView {
 
     clearActive() {
         this.sources.clear();
-        this.keys.forEach((el) => el.classList.remove("is-active"));
+        this.keys.forEach((el) => el.classList.remove("is-active", "is-guide"));
+    }
+
+    #onGuide({ note, on }) {
+        const el = this.keys.get(note);
+        if (!el) return;
+        el.classList.toggle("is-guide", Boolean(on));
+        if (on && this.appState.settings.ui.autoFollow) this.#follow(note);
     }
 
     #labelPan() {

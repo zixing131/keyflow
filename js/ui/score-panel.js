@@ -97,6 +97,11 @@ export class ScorePanel {
         playBtn.disabled = state.state === "play";
         pauseBtn.disabled = state.state !== "play";
         stopBtn.disabled = state.state === "stop";
+        if (state.state === "complete") {
+            playBtn.disabled = false;
+            pauseBtn.disabled = true;
+            stopBtn.disabled = true;
+        }
     }
 
     #updateProgress(p) {

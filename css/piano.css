@@ -254,6 +254,33 @@ html[data-theme-resolved="light"] .key-black::after {
   box-shadow: inset 0 -4px 0 rgba(20, 40, 80, 0.5);
 }
 
+/* Teach-mode guide: next key to press */
+.key-white.is-guide {
+  background: linear-gradient(180deg, #fff4d0 0%, #ffd978 45%, #f0b429 100%);
+  border-bottom-color: #c48412;
+  box-shadow: inset 0 1px 4px rgba(240, 180, 41, 0.45), 0 0 0 2px rgba(240, 180, 41, 0.55);
+  animation: guide-pulse 1.1s ease-in-out infinite;
+}
+
+.key-black.is-guide {
+  background: linear-gradient(180deg, #f0c14a 0%, #d49a18 55%, #a86f0c 100%);
+  box-shadow: 0 0 0 2px rgba(240, 180, 41, 0.7);
+  animation: guide-pulse 1.1s ease-in-out infinite;
+}
+
+.key-white.is-guide.is-active {
+  background: linear-gradient(180deg, #d0e8ff 0%, #8fc8ff 40%, var(--key-active) 100%);
+}
+
+.key-black.is-guide.is-active {
+  background: linear-gradient(180deg, #5aa7ff 0%, #3a8aee 50%, #1d6fbf 100%);
+}
+
+@keyframes guide-pulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.12); }
+}
+
 .key:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
