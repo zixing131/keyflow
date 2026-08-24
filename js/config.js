@@ -71,6 +71,7 @@ export const DEFAULT_AUDIO = {
     decay: 1.15,
     sustain: 0.16,
     release: 0.36,
+    reverb: 0.22,
     polyphony: 128,
 };
 

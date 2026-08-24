@@ -162,3 +162,69 @@
   text-transform: uppercase;
   color: var(--muted);
 }
+
+/* ---- Score panel ---- */
+.score-info {
+  font-size: 13px;
+  line-height: 1.4;
+  flex-shrink: 0;
+  padding: 6px 0;
+  color: var(--muted);
+}
+.score-progress {
+  height: 6px;
+  background: var(--line);
+  border-radius: 99px;
+  flex-shrink: 0;
+  margin: 4px 0 10px;
+  overflow: hidden;
+}
+.score-progress-bar {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), #6ee7c5);
+  border-radius: 99px;
+  transition: width 0.08s linear;
+}
+.score-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  padding-bottom: 4px;
+}
+.score-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.score-card:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elev));
+}
+.score-card.is-selected {
+  border-color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 12%, var(--bg-elev));
+}
+.score-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.score-card-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.score-card-composer {
+  font-size: 10px;
+  color: var(--muted);
+}
+.score-card-diff {
+  font-size: 11px;
+  color: var(--warn);
+}

@@ -126,6 +126,7 @@
 
     <section class="workspace">
       <nav class="workspace-tabs">
+        <button type="button" class="tab" data-panel="scores" data-i18n="nav.scores">Scores</button>
         <button type="button" class="tab is-active" data-panel="monitor" data-i18n="nav.monitor">MIDI Monitor</button>
         <button type="button" class="tab" data-panel="simulator" data-i18n="nav.simulator">MIDI Simulator</button>
         <button type="button" class="tab" data-panel="mapping" data-i18n="nav.mapping">Keyboard Mapping</button>
@@ -289,6 +290,26 @@
             </table>
           </div>
         </div>
+
+        <div class="panel" data-workspace-panel="scores" id="score-panel" hidden>
+          <div class="panel-toolbar">
+            <select id="score-mode" class="select">
+              <option value="play">🎵 欣赏模式</option>
+              <option value="follow">🎶 跟弹模式</option>
+              <option value="teach">🎓 教学模式</option>
+            </select>
+            <div class="panel-actions">
+              <button type="button" id="score-prev" class="btn btn-small">‹</button>
+              <button type="button" id="score-play" class="btn btn-small">▶ Play</button>
+              <button type="button" id="score-pause" class="btn btn-small">⏸ Pause</button>
+              <button type="button" id="score-stop" class="btn btn-small">⏹ Stop</button>
+              <button type="button" id="score-next" class="btn btn-small">›</button>
+            </div>
+          </div>
+          <div id="score-info" class="score-info"></div>
+          <div class="score-progress"><div id="score-progress-bar" class="score-progress-bar" style="width:0%"></div></div>
+          <div id="score-list" class="score-list"></div>
+        </div>
       </div>
     </section>
   </div>
@@ -326,6 +347,7 @@
           </label>
           <label class="field"><span data-i18n="settings.startScreen">Start panel</span>
             <select id="setting-start-panel">
+              <option value="scores" data-i18n="nav.scores">Scores</option>
               <option value="monitor" data-i18n="nav.monitor">Monitor</option>
               <option value="simulator" data-i18n="nav.simulator">Simulator</option>
               <option value="mapping" data-i18n="nav.mapping">Mapping</option>
@@ -417,6 +439,9 @@
           </label>
           <label class="field"><span data-i18n="settings.release">Release</span>
             <input id="setting-release" type="range" min="0.02" max="4" step="0.01">
+          </label>
+          <label class="field"><span data-i18n="settings.reverb">Reverb</span>
+            <input id="setting-reverb" type="range" min="0" max="0.6" step="0.01">
           </label>
           <label class="field"><span data-i18n="settings.polyphony">Polyphony</span>
             <select id="setting-polyphony"></select>

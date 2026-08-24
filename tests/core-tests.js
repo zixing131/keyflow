@@ -5,6 +5,7 @@ import { keyCount } from "../js/config.js";
 import { EVENT_TYPES } from "../js/midi/midi-utils.js";
 import { pointerLocalX } from "../js/utils/helpers.js";
 import { pianoVelocityGain } from "../js/audio/voice-manager.js";
+import { compileScore, TWINKLE, FUR_ELISE } from "../js/score/scores.js";
 
 export function runKeyFlowTests(assert) {
     const parsed = parseMidiMessage([0x90, 0x3c, 0x64]);
@@ -93,4 +94,13 @@ export function runKeyFlowTests(assert) {
     assert.ok(keyGain > 0.8 && keyGain < 1.01, "computer-key velocity 100 stays loud");
     assert.ok(midiSoft / keyGain > 0.85, "typical MIDI velocity is close to on-screen keys");
     assert.ok(midiHard / keyGain < 1.2, "full MIDI velocity is not much louder than keys");
+
+    const twinkle = compileScore(TWINKLE);
+    assert.equal(twinkle.events.find((e) => e.hand === "rh").note, 60, "Twinkle melody starts on C4");
+    assert.ok(twinkle.events.every((e) => e.note >= 28 && e.note <= 96), "Twinkle stays in piano range");
+
+    const elise = compileScore(FUR_ELISE);
+    const eliseRh = elise.events.filter((e) => e.hand === "rh");
+    assert.equal(eliseRh[0].note, 76, "Für Elise starts on E5");
+    assert.equal(eliseRh[1].note, 75, "Für Elise second note is D#5");
 }

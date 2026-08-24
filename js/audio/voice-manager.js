@@ -19,6 +19,12 @@ function pianoDecaySeconds(note, decaySetting) {
     return natural * (0.55 + Math.max(0.04, decaySetting) * 0.55);
 }
 
+/** Deterministic pseudo-random per note so repeated strikes sound identical. */
+function noteRand(note, salt = 0) {
+    const x = Math.sin(note * 12.9898 + salt * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+}
+
 function getHammerBuffer(ctx) {
     if (hammerBuffer && hammerBufferRate === ctx.sampleRate) return hammerBuffer;
     const length = Math.max(64, Math.floor(ctx.sampleRate * 0.045));
@@ -26,34 +32,43 @@ function getHammerBuffer(ctx) {
     hammerBufferRate = ctx.sampleRate;
     const data = hammerBuffer.getChannelData(0);
     for (let i = 0; i < length; i += 1) {
-        data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+        data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 1.6;
     }
     return hammerBuffer;
 }
 
+/**
+ * Piano harmonic spectrum.
+ * - Strong fundamental with fast-rolling upper partials (low notes richer,
+ *   high notes purer; harder strikes brighter).
+ * - A mild formant lift around 800–2800 Hz reproduces the soundboard
+ *   resonance that makes a piano sound "woody" rather than synthetic.
+ */
 function getPianoWave(ctx, note, velN) {
-    const noteBucket = Math.round(note / 4);
-    const velBucket = Math.round(velN * 5);
+    const noteBucket = Math.round(note / 3);
+    const velBucket = Math.round(velN * 6);
     const key = `${noteBucket}:${velBucket}`;
     const cached = waveCache.get(key);
     if (cached) return cached;
 
-    const partials = 28;
+    const partials = 32;
     const real = new Float32Array(partials);
     const imag = new Float32Array(partials);
     const f0 = midiToFreq(note);
-    const slope = 1.08 + (1 - velN) * 0.52;
+    const rangeT = Math.max(0, Math.min(1, (note - 21) / 87));
+    const slope = 1.22 + rangeT * 0.95 + (1 - velN) * 0.4;
 
     for (let n = 1; n < partials; n += 1) {
         const freq = f0 * n;
-        if (freq > 14000) break;
+        if (freq > 12000) break;
         let amp = 1 / n ** slope;
-        if (n === 2) amp *= 1.18;
-        if (n === 3) amp *= 0.98;
-        if (n % 2 === 0) amp *= 0.9;
-        if (freq > 650 && freq < 2600) amp *= 1.18;
-        if (freq > 7000) amp *= 0.42;
-        if (freq > 10500) amp *= 0.2;
+        if (n === 1) amp *= 1.42;
+        if (n === 2) amp *= 0.86;
+        if (n === 3) amp *= 0.7;
+        if (n === 4) amp *= 0.55;
+        if (freq > 700 && freq < 2400) amp *= 1.16;
+        if (freq > 5000) amp *= 0.55;
+        if (freq > 8000) amp *= 0.32;
         imag[n] = amp;
     }
 
@@ -83,58 +98,87 @@ export class Voice {
         this.panner = null;
     }
 
-    start({ note, channel, velocity, time, envelope, soft, pan, brightness }) {
+    start({ note, channel, velocity, time, envelope, soft, pan, brightness, hand }) {
         this.forceStop();
         const ctx = this.ctx;
-        const now = time ?? ctx.currentTime;
+        const now = Math.max(ctx.currentTime, time ?? ctx.currentTime);
         const velN = Math.max(1, velocity) / 127;
-        const peak = pianoVelocityGain(velocity) * 0.72 * (soft ? 0.55 : 1);
-        const wave = getPianoWave(ctx, note, velN);
-        const bright = brightness ?? 1;
-        const noteBright = 0.58 + (note / 127) * 0.65;
-        const startHz = Math.min(14000, (820 + velN * 6200 * bright) * noteBright);
-        const endHz = Math.max(220, (300 + velN * 1100 * bright) * noteBright);
-        const attack = Math.max(0.002, envelope.attack);
-        const decay = pianoDecaySeconds(note, envelope.decay);
-        const rest = Math.max(0.0003, peak * Math.min(0.4, envelope.sustain) * 0.42);
+        const isLh = hand === "lh";
+        // Melody sits forward; accompaniment is quieter and darker so hands fuse.
+        const handGain = isLh ? 0.52 : 0.8;
+        const peak = pianoVelocityGain(velocity) * handGain * (soft ? 0.55 : 1);
+        const wave = getPianoWave(ctx, note, isLh ? velN * 0.75 : velN);
+        const bright = (brightness ?? 1) * (isLh ? 0.72 : 1.05);
+        const rangeT = Math.max(0, Math.min(1, (note - 21) / 87));
+        const noteBright = 0.62 + (note / 127) * 0.55;
+        const startHz = Math.min(15000, (1600 + velN * 8200 * bright) * noteBright);
+        const endHz = Math.max(280, (420 + velN * 1400 * bright) * noteBright);
+        const attack = Math.max(0.003, Math.min(0.014, envelope.attack + (1 - velN) * 0.004 + (isLh ? 0.004 : 0)));
+        const natural = pianoDecaySeconds(note, envelope.decay) * (isLh ? 0.85 : 1);
+
+        // Two-stage piano envelope: a fast early decay right after the
+        // hammer strike, then a long slow fade towards silence. A real
+        // piano never sustains forever while held — it always dies away.
+        const earlyLevel = Math.max(0.0004, peak * (0.34 + envelope.sustain * 0.3));
+        const earlyDecay = 0.2 + velN * 0.24 + (1 - rangeT) * 0.16;
+        const tailTau = Math.max(0.16, natural / 2.3);
 
         this.osc1 = ctx.createOscillator();
         this.osc2 = ctx.createOscillator();
+        this.oscFund = ctx.createOscillator();
         this.filter = ctx.createBiquadFilter();
         this.gain = ctx.createGain();
         this.panner = ctx.createStereoPanner();
         this._osc1Gain = ctx.createGain();
         this._osc2Gain = ctx.createGain();
+        this._fundGain = ctx.createGain();
+        this._hand = hand || "rh";
+        this._levelMul = 1;
 
         this.osc1.setPeriodicWave(wave);
         this.osc2.setPeriodicWave(wave);
-        this.osc1.frequency.value = midiToFreq(note);
-        this.osc2.frequency.value = midiToFreq(note);
-        this.osc2.detune.value = note < 40 ? 3 : 6.5;
+        this.oscFund.type = "sine";
+        const f0 = midiToFreq(note);
+        // Cheap inharmonicity: stretch the second string slightly so
+        // upper partials don't lock into a cheap electronic harmonic grid.
+        const stretch = 1 + 0.00016 * (1 + rangeT * 2.4);
+        this.osc1.frequency.value = f0;
+        this.osc2.frequency.value = f0 * stretch;
+        this.oscFund.frequency.value = f0;
+        const spread = note < 40 ? 0.8 : note < 72 ? 1.4 : 2.0;
+        this.osc2.detune.value = (noteRand(note) - 0.5) * spread + 0.35;
 
-        this._osc1Gain.gain.value = 0.78;
-        this._osc2Gain.gain.value = note < 36 ? 0.12 : 0.52 + velN * 0.12;
+        this._osc1Gain.gain.value = 0.72;
+        this._osc2Gain.gain.value = note < 40 ? 0.1 : 0.2 + velN * 0.08;
+        this._fundGain.gain.value = 0.2 + (1 - rangeT) * 0.16;
 
         this.filter.type = "lowpass";
-        this.filter.Q.value = 0.85;
+        this.filter.Q.value = isLh ? 0.35 : 0.45;
         this.filter.frequency.setValueAtTime(startHz, now);
-        this.filter.frequency.exponentialRampToValueAtTime(endHz, now + decay * 0.85);
+        this.filter.frequency.exponentialRampToValueAtTime(endHz, now + natural * 0.85);
 
-        this.panner.pan.value = pan ?? 0;
+        // Hands occupy slight stereo space; melody a touch right, bass left.
+        const keyPan = Math.max(-0.55, Math.min(0.55, (note - 60) / 48));
+        const handPan = isLh ? -0.22 : 0.18;
+        const chPan = pan ?? 0;
+        this.panner.pan.value = Math.max(-0.85, Math.min(0.85, chPan + handPan + keyPan * 0.55));
         this.gain.gain.setValueAtTime(0.0001, now);
         this.gain.gain.exponentialRampToValueAtTime(Math.max(0.0003, peak), now + attack);
-        this.gain.gain.exponentialRampToValueAtTime(rest, now + attack + decay);
+        this.gain.gain.exponentialRampToValueAtTime(earlyLevel, now + attack + earlyDecay);
+        this.gain.gain.setTargetAtTime(0.0003, now + attack + earlyDecay, tailTau);
 
         this.osc1.connect(this._osc1Gain);
         this.osc2.connect(this._osc2Gain);
+        this.oscFund.connect(this._fundGain);
         this._osc1Gain.connect(this.filter);
         this._osc2Gain.connect(this.filter);
+        this._fundGain.connect(this.filter);
 
         if (note < 52) {
             this._shelf = ctx.createBiquadFilter();
             this._shelf.type = "lowshelf";
-            this._shelf.frequency.value = 130;
-            this._shelf.gain.value = 2.4 * (1 - note / 52);
+            this._shelf.frequency.value = 140;
+            this._shelf.gain.value = 1.15 * (1 - note / 52);
             this.filter.connect(this._shelf);
             this._shelf.connect(this.gain);
         } else {
@@ -142,13 +186,15 @@ export class Voice {
             this.filter.connect(this.gain);
         }
 
-        this.#startHammer(now, velN, bright, note);
+        this.#startHammer(now, velN * (isLh ? 0.55 : 1), bright, note);
+        this.#startThump(now, velN * (isLh ? 0.7 : 1), note);
 
         this.gain.connect(this.panner);
         this.panner.connect(this.destination);
 
         this.osc1.start(now);
         this.osc2.start(now);
+        this.oscFund.start(now);
 
         this.active = true;
         this.releasing = false;
@@ -160,7 +206,7 @@ export class Voice {
         this.velocity = velocity;
         this.startTime = now;
         this.gainValue = peak;
-        this.releaseTime = envelope.release;
+        this.releaseTime = envelope.release * (isLh ? 0.85 : 1.05);
     }
 
     #startHammer(now, velN, bright, note) {
@@ -170,11 +216,11 @@ export class Voice {
         const g = ctx.createGain();
         src.buffer = getHammerBuffer(ctx);
         bp.type = "bandpass";
-        bp.frequency.value = 1800 + velN * 4200 * bright;
-        bp.Q.value = 0.9;
-        const hammerPeak = (0.06 + velN * 0.14) * (note > 96 ? 0.55 : 1);
+        bp.frequency.value = 1600 + velN * 4600 * bright;
+        bp.Q.value = 0.8;
+        const hammerPeak = (0.022 + velN * 0.055) * (note > 96 ? 0.4 : 1);
         g.gain.setValueAtTime(hammerPeak, now);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.018 + velN * 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.012 + velN * 0.01);
         src.connect(bp);
         bp.connect(g);
         g.connect(this.filter);
@@ -185,15 +231,49 @@ export class Voice {
         this._hammerGain = g;
     }
 
+    /** Low soundboard "thump" under the hammer for low/mid notes. */
+    #startThump(now, velN, note) {
+        this._thump = null;
+        this._thumpGain = null;
+        if (note > 55) return;
+        const ctx = this.ctx;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 82 + note * 0.6;
+        const amp = (0.028 + velN * 0.06) * (1 - note / 64);
+        g.gain.setValueAtTime(Math.max(0.001, amp), now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.1 + velN * 0.05);
+        osc.connect(g);
+        g.connect(this.gain);
+        osc.start(now);
+        osc.stop(now + 0.2);
+        this._thump = osc;
+        this._thumpGain = g;
+    }
+
     setFrequency(freq) {
         if (!this.active || !this.osc1) return;
         const now = this.ctx.currentTime;
+        const rangeT = Math.max(0, Math.min(1, (this.note - 21) / 87));
+        const stretch = 1 + 0.00016 * (1 + rangeT * 2.4);
         this.osc1.frequency.setTargetAtTime(freq, now, 0.01);
-        this.osc2.frequency.setTargetAtTime(freq, now, 0.01);
+        this.osc2.frequency.setTargetAtTime(freq * stretch, now, 0.01);
+        this.oscFund?.frequency.setTargetAtTime(freq, now, 0.01);
     }
 
     setPan(value) {
         if (this.panner) this.panner.pan.setTargetAtTime(value, this.ctx.currentTime, 0.03);
+    }
+
+    setLevel(mul) {
+        if (!this.gain || !this.active) return;
+        this._levelMul = Math.max(0.05, Math.min(1.5, Number(mul) || 1));
+        try {
+            const now = this.ctx.currentTime;
+            const cur = Math.max(0.0002, this.gain.gain.value);
+            this.gain.gain.setTargetAtTime(cur * this._levelMul, now, 0.05);
+        } catch { /* ignore */ }
     }
 
     setFilter(amount) {
@@ -233,7 +313,7 @@ export class Voice {
 
     #stopNow() {
         clearTimeout(this._stopTimer);
-        const oscillators = [this.osc1, this.osc2, this._hammer];
+        const oscillators = [this.osc1, this.osc2, this.oscFund, this._hammer, this._thump];
         oscillators.forEach((node) => {
             if (!node) return;
             try { node.stop(); } catch { /* already stopped */ }
@@ -245,14 +325,17 @@ export class Voice {
             this.panner,
             this._osc1Gain,
             this._osc2Gain,
+            this._fundGain,
             this._hammerFilter,
             this._hammerGain,
             this._shelf,
+            this._thumpGain,
         ].forEach((node) => {
             try { node?.disconnect(); } catch { /* ignore */ }
         });
-        this.osc1 = this.osc2 = this.filter = this.gain = this.panner = null;
-        this._osc1Gain = this._osc2Gain = this._hammer = this._hammerFilter = this._hammerGain = this._shelf = null;
+        this.osc1 = this.osc2 = this.oscFund = this.filter = this.gain = this.panner = null;
+        this._osc1Gain = this._osc2Gain = this._fundGain = this._hammer = this._hammerFilter = this._hammerGain = this._shelf = null;
+        this._thump = this._thumpGain = null;
         this.active = false;
         this.releasing = false;
         this.held = false;
@@ -283,9 +366,10 @@ export class VoiceManager {
     allocate(channel, note) {
         const key = NOTE_KEYS(channel, note);
         const existing = this.byNote.get(key);
-        if (existing?.active) {
-            existing.forceStop();
-            return existing;
+        if (existing?.active && !existing.releasing) {
+            existing.held = false;
+            existing.sustained = false;
+            existing.release();
         }
         const idle = this.voices.find((v) => !v.active);
         if (idle) return idle;

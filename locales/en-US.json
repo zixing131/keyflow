@@ -9,6 +9,7 @@
     "simulator": "MIDI Simulator",
     "mapping": "Keyboard Mapping",
     "settings": "Settings",
+    "scores": "Scores",
     "close": "Close"
   },
   "midi": {

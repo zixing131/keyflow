@@ -97,6 +97,7 @@ export class SettingsView {
         $("#setting-decay").addEventListener("input", (e) => this.appState.set("audio.decay", Number(e.target.value)));
         $("#setting-sustain").addEventListener("input", (e) => this.appState.set("audio.sustain", Number(e.target.value)));
         $("#setting-release").addEventListener("input", (e) => this.appState.set("audio.release", Number(e.target.value)));
+        $("#setting-reverb").addEventListener("input", (e) => this.appState.set("audio.reverb", Number(e.target.value)));
         $("#setting-polyphony").addEventListener("change", (e) => this.appState.set("audio.polyphony", Number(e.target.value)));
         $("#setting-debug").addEventListener("change", (e) => this.appState.set("ui.debugLogging", e.target.checked));
         $("#btn-save-profile").addEventListener("click", () => this.saveProfile());
@@ -133,6 +134,7 @@ export class SettingsView {
         $("#setting-decay").value = s.audio.decay;
         $("#setting-sustain").value = s.audio.sustain;
         $("#setting-release").value = s.audio.release;
+        $("#setting-reverb").value = s.audio.reverb ?? 0.22;
         $("#setting-polyphony").value = String(s.audio.polyphony);
         $("#setting-debug").checked = s.ui.debugLogging;
         this.#fillPresets();

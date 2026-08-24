@@ -9,6 +9,7 @@
     "simulator": "MIDI 模拟器",
     "mapping": "键盘映射",
     "settings": "设置",
+    "scores": "琴谱",
     "close": "关闭"
   },
   "midi": {

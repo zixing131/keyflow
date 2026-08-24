@@ -4,7 +4,7 @@ import { logger } from "../utils/logger.js";
 import { eventBus } from "../utils/events.js";
 import { CC, EVENT_TYPES } from "../midi/midi-utils.js";
 import { VoiceManager, NOTE_KEYS } from "./voice-manager.js";
-import { createMasterChain, midiPanToStereo } from "./effects.js";
+import { createMasterChain, createReverbBus, midiPanToStereo } from "./effects.js";
 
 function createChannelState() {
     return {
@@ -33,6 +33,9 @@ export class AudioEngine {
         const chain = createMasterChain(this.ctx);
         this.master = chain.master;
         this.compressor = chain.compressor;
+        this.reverb = createReverbBus(this.ctx, appState.settings.audio.reverb ?? 0.22);
+        this.master.connect(this.reverb.input);
+        this.reverb.output.connect(this.compressor);
         this.voices = new VoiceManager(this.ctx, this.master, appState.settings.audio.polyphony);
         this.channels = Array.from({ length: 16 }, createChannelState);
         this.master.gain.value = appState.settings.audio.masterVolume;
@@ -41,6 +44,9 @@ export class AudioEngine {
         eventBus.on("settings:change", ({ path }) => {
             if (path === "audio.masterVolume") {
                 this.master.gain.setTargetAtTime(this.appState.settings.audio.masterVolume, this.ctx.currentTime, 0.02);
+            }
+            if (path === "audio.reverb") {
+                this.reverb.setWet(this.appState.settings.audio.reverb);
             }
             if (path === "audio.polyphony") {
                 this.voices.setPolyphony(this.appState.settings.audio.polyphony);
@@ -92,14 +98,18 @@ export class AudioEngine {
         const env = this.appState.settings.audio;
         const voice = this.voices.allocate(channel, note);
         const ratio = this.#bendRatio(channel, event.pitchBendRange);
+        const level = Math.max(0.05, (ch.volume ?? 1) * (ch.expression ?? 1));
+        const scaledVel = Math.max(1, Math.min(127, Math.round(velocity * level)));
         voice.start({
             note,
             channel,
-            velocity,
+            velocity: scaledVel,
+            time: event.time,
             envelope: env,
             soft: ch.soft,
             pan: ch.pan,
             brightness: ch.brightness,
+            hand: event.hand,
         });
         voice.setFrequency(midiToFreq(note) * ratio);
         this.voices.register(voice);
@@ -120,7 +130,7 @@ export class AudioEngine {
             ch.sustained.add(note);
             return;
         }
-        voice.release();
+        voice.release(event.time);
         ch.sustained.delete(note);
     }
 
