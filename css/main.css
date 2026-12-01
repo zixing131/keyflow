@@ -158,6 +158,7 @@ html[data-theme-resolved="light"] .btn-panic {
 
 .select,
 input[type="number"],
+input[type="search"],
 input[type="text"] {
   background: var(--bg);
   border: 1px solid var(--line);

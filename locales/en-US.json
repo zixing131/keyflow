@@ -12,6 +12,22 @@
     "scores": "Scores",
     "close": "Close"
   },
+  "score": {
+    "mode": "Playback mode",
+    "listen": "Listen",
+    "follow": "Play along",
+    "teach": "Learn",
+    "previous": "Previous score",
+    "next": "Next score",
+    "play": "▶ Play",
+    "pause": "⏸ Pause",
+    "stop": "⏹ Stop",
+    "progress": "Score progress",
+    "search": "Search by title, composer, or opus",
+    "noResults": "No matching scores",
+    "notes": "{count} notes",
+    "source": "Mutopia score"
+  },
   "midi": {
     "connect": "Connect MIDI",
     "reconnect": "Reconnect",
@@ -19,6 +35,7 @@
     "output": "MIDI Output",
     "none": "None",
     "allInputs": "All inputs",
+    "inputChannel": "Input channel",
     "omni": "Omni",
     "channel": "Channel",
     "thru": "MIDI Thru",

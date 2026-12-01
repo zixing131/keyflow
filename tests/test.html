@@ -14,6 +14,7 @@
   <pre id="out"></pre>
   <script type="module">
     import { runKeyFlowTests } from "./core-tests.js";
+    import { runAudioTests } from "./audio-tests.js";
     const out = document.getElementById("out");
     let passed = 0;
     let failed = 0;
@@ -30,6 +31,7 @@
     };
     try {
       runKeyFlowTests(assert);
+      await runAudioTests(assert);
     } catch (err) {
       failed += 1;
       lines.push("FAIL exception " + err.stack);

@@ -1,5 +1,6 @@
 import { IDB_NAME, IDB_STORES, IDB_VERSION, LOCAL_PROFILE_ID } from "../config.js";
 import { clone } from "../utils/helpers.js";
+import { eventBus } from "../utils/events.js";
 import { logger } from "../utils/logger.js";
 
 function openDb() {
@@ -46,8 +47,8 @@ async function withStore(mode, executor) {
         tx.onabort = () => reject(tx.error || new Error("aborted"));
     });
     try {
-        const result = await executor(tx.objectStore(IDB_STORES.deviceProfiles));
-        await withTimeout(complete, 1500, "indexedDB.tx");
+        const request = executor(tx.objectStore(IDB_STORES.deviceProfiles));
+        const [result] = await withTimeout(Promise.all([request, complete]), 1500, "indexedDB.tx");
         return result;
     } finally {
         try { db.close(); } catch { /* ignore */ }
@@ -83,7 +84,7 @@ export const deviceProfiles = {
     async get(id) {
         try {
             const result = await withStore("readonly", (store) => requestToPromise(store.get(id)));
-            return result || memoryFallback.get(id) || null;
+            return memoryFallback.get(id) || result || null;
         } catch (err) {
             logger.warn("IndexedDB profile get failed, using memory", err);
             return memoryFallback.get(id) || null;
@@ -93,7 +94,9 @@ export const deviceProfiles = {
     async getAll() {
         try {
             const result = await withStore("readonly", (store) => requestToPromise(store.getAll()));
-            return result || [];
+            const profiles = new Map((result || []).map((profile) => [profile.id, profile]));
+            for (const [id, profile] of memoryFallback) profiles.set(id, profile);
+            return [...profiles.values()];
         } catch (err) {
             logger.warn("IndexedDB profile list failed", err);
             return [...memoryFallback.values()];
@@ -102,9 +105,12 @@ export const deviceProfiles = {
 
     async save(profile) {
         const record = createProfile(profile);
-        memoryFallback.set(record.id, clone(record));
+        const pending = clone(record);
+        memoryFallback.set(record.id, pending);
+        eventBus.emit("profile:saved", record);
         try {
             await withStore("readwrite", (store) => requestToPromise(store.put(record)));
+            if (memoryFallback.get(record.id) === pending) memoryFallback.delete(record.id);
         } catch (err) {
             logger.warn("IndexedDB profile save failed, kept in memory", err);
         }
@@ -123,6 +129,7 @@ export const deviceProfiles = {
     async match(device) {
         const fp = deviceFingerprint(device);
         const all = await this.getAll();
-        return all.find((p) => p.fingerprint === fp) || all.find((p) => p.id === device.id) || null;
+        return all.find((p) => p.id === `midi:${device.id}` || p.id === device.id)
+            || all.find((p) => p.fingerprint === fp) || null;
     },
 };

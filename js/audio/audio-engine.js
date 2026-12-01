@@ -1,9 +1,9 @@
-import { PITCH_BEND_CENTER } from "../config.js";
+import { MIDI_CHANNEL_COUNT, PITCH_BEND_CENTER, SOURCE_KEYBOARD, SOURCE_POINTER, SOURCE_SCORE } from "../config.js";
 import { midiToFreq } from "../utils/notes.js";
 import { logger } from "../utils/logger.js";
 import { eventBus } from "../utils/events.js";
 import { CC, EVENT_TYPES } from "../midi/midi-utils.js";
-import { VoiceManager, NOTE_KEYS } from "./voice-manager.js";
+import { VoiceManager } from "./voice-manager.js";
 import { createMasterChain, createReverbBus, midiPanToStereo } from "./effects.js";
 
 function createChannelState() {
@@ -20,16 +20,18 @@ function createChannelState() {
         program: 0,
         pressure: 0,
         brightness: 1,
-        held: new Set(),
-        sustained: new Set(),
-        sostenutoHeld: new Set(),
     };
 }
 
+function channelKey({ sourceId, channel }) {
+    const source = sourceId === SOURCE_POINTER ? SOURCE_KEYBOARD : sourceId;
+    return source ? `${source}:${channel}` : channel;
+}
+
 export class AudioEngine {
-    constructor(appState) {
+    constructor(appState, context = new AudioContext({ latencyHint: "interactive" })) {
         this.appState = appState;
-        this.ctx = new AudioContext({ latencyHint: "interactive" });
+        this.ctx = context;
         const chain = createMasterChain(this.ctx);
         this.master = chain.master;
         this.compressor = chain.compressor;
@@ -37,18 +39,18 @@ export class AudioEngine {
         this.master.connect(this.reverb.input);
         this.reverb.output.connect(this.compressor);
         this.voices = new VoiceManager(this.ctx, this.master, appState.settings.audio.polyphony);
-        this.channels = Array.from({ length: 16 }, createChannelState);
+        this.channels = new Map();
         this.master.gain.value = appState.settings.audio.masterVolume;
         this.unlocked = false;
 
         eventBus.on("settings:change", ({ path }) => {
-            if (path === "audio.masterVolume") {
+            if (path === "audio.masterVolume" || path === "audio") {
                 this.master.gain.setTargetAtTime(this.appState.settings.audio.masterVolume, this.ctx.currentTime, 0.02);
             }
-            if (path === "audio.reverb") {
+            if (path === "audio.reverb" || path === "audio") {
                 this.reverb.setWet(this.appState.settings.audio.reverb);
             }
-            if (path === "audio.polyphony") {
+            if (path === "audio.polyphony" || path === "audio") {
                 this.voices.setPolyphony(this.appState.settings.audio.polyphony);
             }
         });
@@ -78,11 +80,11 @@ export class AudioEngine {
                 this.pitchBend(event);
                 break;
             case EVENT_TYPES.PROGRAM_CHANGE:
-                this.channels[event.channel].program = event.program;
+                this.#channel(channelKey(event)).program = event.program;
                 eventBus.emit("audio:program", event);
                 break;
             case EVENT_TYPES.CHANNEL_PRESSURE:
-                this.channels[event.channel].pressure = event.pressure;
+                this.#channel(channelKey(event)).pressure = event.pressure;
                 break;
             case EVENT_TYPES.POLY_AFTERTOUCH:
                 this.#polyAftertouch(event);
@@ -93,64 +95,54 @@ export class AudioEngine {
     }
 
     noteOn(event) {
-        const { channel, note, velocity } = event;
-        const ch = this.channels[channel];
-        const env = this.appState.settings.audio;
-        const voice = this.voices.allocate(channel, note);
-        const ratio = this.#bendRatio(channel, event.pitchBendRange);
+        const { note, velocity, noteId } = event;
+        const key = channelKey(event);
+        const ch = this.#channel(key);
+        const voice = this.voices.allocate(key, note, noteId);
         const level = Math.max(0.05, (ch.volume ?? 1) * (ch.expression ?? 1));
-        const scaledVel = Math.max(1, Math.min(127, Math.round(velocity * level)));
         voice.start({
             note,
-            channel,
-            velocity: scaledVel,
+            noteId,
+            channel: key,
+            frequency: midiToFreq(note) * this.#bendRatio(ch, event.pitchBendRange),
+            velocity: Math.max(1, Math.min(127, Math.round(velocity * level))),
             time: event.time,
-            envelope: env,
+            envelope: this.appState.settings.audio,
             soft: ch.soft,
             pan: ch.pan,
             brightness: ch.brightness,
             hand: event.hand,
         });
-        voice.setFrequency(midiToFreq(note) * ratio);
         this.voices.register(voice);
-        ch.held.add(note);
-        ch.sustained.delete(note);
     }
 
     noteOff(event) {
-        const { channel, note } = event;
-        const ch = this.channels[channel];
-        ch.held.delete(note);
-        const voice = this.voices.find(channel, note);
-        if (!voice || !voice.active) return;
-
-        if (ch.sustain || (ch.sostenuto && ch.sostenutoHeld.has(note))) {
-            voice.held = false;
-            voice.sustained = true;
-            ch.sustained.add(note);
-            return;
-        }
-        voice.release(event.time);
-        ch.sustained.delete(note);
+        const key = channelKey(event);
+        const voice = this.voices.find(key, event.note, event.noteId);
+        if (voice?.held) this.#releaseKey(voice, this.#channel(key), event.time);
     }
 
     controlChange(event) {
-        const ch = this.channels[event.channel];
+        const key = channelKey(event);
+        const ch = this.#channel(key);
         const { controller, value } = event;
         switch (controller) {
             case CC.SUSTAIN:
-                this.#setSustain(event.channel, value >= 64);
+                ch.sustain = value >= 64;
+                if (!ch.sustain) this.#releaseDeferred(key, ch);
+                this.#emitPedals(event, ch);
                 break;
             case CC.SOSTENUTO:
-                this.#setSostenuto(event.channel, value >= 64);
+                this.#setSostenuto(key, ch, value >= 64);
+                this.#emitPedals(event, ch);
                 break;
             case CC.SOFT:
                 ch.soft = value >= 64;
-                eventBus.emit("audio:pedal", { channel: event.channel, soft: ch.soft, sustain: ch.sustain, sostenuto: ch.sostenuto });
+                this.#emitPedals(event, ch);
                 break;
             case CC.PAN:
                 ch.pan = midiPanToStereo(value);
-                this.voices.forChannel(event.channel, (v) => v.setPan(ch.pan));
+                this.voices.forChannel(key, (v) => v.setPan(ch.pan));
                 break;
             case CC.VOLUME:
                 ch.volume = value / 127;
@@ -164,16 +156,18 @@ export class AudioEngine {
                 break;
             case CC.BRIGHTNESS:
                 ch.brightness = 0.35 + (value / 127) * 1.4;
-                this.voices.forChannel(event.channel, (v) => v.setFilter(ch.brightness));
+                this.voices.forChannel(key, (v) => v.setFilter(ch.brightness));
                 break;
             case CC.ALL_SOUND_OFF:
-                this.#soundOff(event.channel);
+                this.voices.forChannel(key, (voice) => voice.forceStop());
                 break;
             case CC.ALL_NOTES_OFF:
-                this.#notesOff(event.channel, false);
+                this.voices.forChannel(key, (voice) => {
+                    if (voice.held) this.#releaseKey(voice, ch, event.time);
+                });
                 break;
             case CC.RESET_ALL_CONTROLLERS:
-                this.#resetControllers(event.channel);
+                this.#resetControllers(event, key, ch);
                 break;
             default:
                 break;
@@ -182,101 +176,93 @@ export class AudioEngine {
     }
 
     pitchBend(event) {
-        const ch = this.channels[event.channel];
+        const key = channelKey(event);
+        const ch = this.#channel(key);
         ch.pitchBendNorm = event.normalizedValue;
         ch.pitchBendRaw = event.rawValue;
-        const ratio = this.#bendRatio(event.channel, event.pitchBendRange);
-        this.voices.forChannel(event.channel, (v) => {
-            v.setFrequency(v.baseFreq * ratio);
-        });
+        const ratio = this.#bendRatio(ch, event.pitchBendRange);
+        this.voices.forChannel(key, (voice) => voice.setFrequency(voice.baseFreq * ratio));
         eventBus.emit("audio:pitchBend", event);
+    }
+
+    releaseSource(sourceId) {
+        for (let channel = 0; channel < MIDI_CHANNEL_COUNT; channel += 1) {
+            const key = channelKey({ sourceId, channel });
+            const ch = this.channels.get(key);
+            if (!ch) continue;
+            this.voices.forChannel(key, (voice) => voice.forceStop());
+            this.channels.delete(key);
+            if (ch.sustain || ch.sostenuto || ch.soft) {
+                this.#emitPedals({ sourceId, channel }, createChannelState());
+            }
+        }
     }
 
     panic() {
         this.voices.panic();
-        this.channels = Array.from({ length: 16 }, createChannelState);
-        eventBus.emit("audio:pedal", { channel: 0, soft: false, sustain: false, sostenuto: false });
+        this.channels.clear();
+        this.#emitPedals({ channel: 0 }, createChannelState());
         logger.info("Audio panic");
     }
 
-    #bendRatio(channel, rangeOverride) {
+    #channel(key) {
+        if (!this.channels.has(key)) this.channels.set(key, createChannelState());
+        return this.channels.get(key);
+    }
+
+    #bendRatio(ch, rangeOverride) {
         const range = rangeOverride ?? this.appState.settings.midi.pitchBendRange ?? 2;
-        const norm = this.channels[channel].pitchBendNorm || 0;
-        return 2 ** ((norm * range) / 12);
+        return 2 ** (((ch.pitchBendNorm || 0) * range) / 12);
     }
 
-    #setSustain(channel, on) {
-        const ch = this.channels[channel];
-        ch.sustain = on;
-        if (!on) this.#releaseSustained(channel, "sustain");
-        eventBus.emit("audio:pedal", { channel, sustain: ch.sustain, sostenuto: ch.sostenuto, soft: ch.soft });
+    #emitPedals({ sourceId, channel }, { sustain, sostenuto, soft }) {
+        if (sourceId !== SOURCE_SCORE) eventBus.emit("audio:pedal", { channel, sustain, sostenuto, soft });
     }
 
-    #setSostenuto(channel, on) {
-        const ch = this.channels[channel];
+    #releaseKey(voice, ch, time) {
+        voice.held = false;
+        if (ch.sustain || voice.sostenuto) voice.sustained = true;
+        else voice.release(time);
+    }
+
+    #setSostenuto(key, ch, on) {
+        if (on === ch.sostenuto) return;
         ch.sostenuto = on;
-        if (on) {
-            ch.sostenutoHeld = new Set(ch.held);
-        } else {
-            this.#releaseSustained(channel, "sostenuto");
-            ch.sostenutoHeld.clear();
-        }
-        eventBus.emit("audio:pedal", { channel, sustain: ch.sustain, sostenuto: ch.sostenuto, soft: ch.soft });
-    }
-
-    #releaseSustained(channel, reason) {
-        const ch = this.channels[channel];
-        for (const note of [...ch.sustained]) {
-            if (ch.held.has(note)) continue;
-            if (reason === "sustain" && ch.sostenuto && ch.sostenutoHeld.has(note)) continue;
-            if (reason === "sostenuto" && ch.sustain) continue;
-            const voice = this.voices.find(channel, note);
-            voice?.release();
-            ch.sustained.delete(note);
-        }
-    }
-
-    #soundOff(channel) {
-        this.voices.forChannel(channel, (v) => v.forceStop());
-        const ch = this.channels[channel];
-        ch.held.clear();
-        ch.sustained.clear();
-        ch.sostenutoHeld.clear();
-    }
-
-    #notesOff(channel, immediate) {
-        const ch = this.channels[channel];
-        this.voices.forChannel(channel, (v) => {
-            if (immediate) v.forceStop();
-            else if (!ch.sustain) v.release();
+        this.voices.forChannel(key, (voice) => {
+            voice.sostenuto = on && voice.held;
         });
-        ch.held.clear();
-        if (!ch.sustain) ch.sustained.clear();
+        if (!on) this.#releaseDeferred(key, ch);
     }
 
-    #resetControllers(channel) {
-        const ch = this.channels[channel];
-        this.#setSustain(channel, false);
-        this.#setSostenuto(channel, false);
+    #releaseDeferred(key, ch) {
+        if (ch.sustain) return;
+        this.voices.forChannel(key, (voice) => {
+            if (voice.sustained && !voice.sostenuto) voice.release();
+        });
+    }
+
+    #resetControllers(event, key, ch) {
+        ch.sustain = false;
+        this.#setSostenuto(key, ch, false);
+        this.#releaseDeferred(key, ch);
         ch.soft = false;
-        ch.pitchBendNorm = 0;
-        ch.pitchBendRaw = PITCH_BEND_CENTER;
         ch.modulation = 0;
         ch.expression = 1;
         ch.pan = 0;
         ch.brightness = 1;
+        this.#emitPedals(event, ch);
         this.pitchBend({
             type: EVENT_TYPES.PITCH_BEND,
-            channel,
+            sourceId: event.sourceId,
+            channel: event.channel,
             rawValue: PITCH_BEND_CENTER,
             normalizedValue: 0,
         });
     }
 
     #polyAftertouch(event) {
-        const voice = this.voices.find(event.channel, event.note);
-        if (voice) voice.setFilter(0.6 + (event.pressure / 127) * 0.8);
+        this.voices.forChannel(channelKey(event), (voice) => {
+            if (voice.note === event.note) voice.setFilter(0.6 + (event.pressure / 127) * 0.8);
+        });
     }
 }
-
-void NOTE_KEYS;

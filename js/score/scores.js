@@ -7,6 +7,8 @@
  * Suffix "#" / "b" for accidentals.
  */
 
+import { MUTOPIA_SCORES } from "./mutopia-scores.js";
+
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const NATURAL_MINOR = [0, 2, 3, 5, 7, 8, 10];
 
@@ -125,6 +127,7 @@ function markPedalChanges(events, timeSig) {
 }
 
 export function compileScore(def) {
+    if (def.sourceUrl) return compileImportedScore(def);
     const scale = def.minor ? NATURAL_MINOR : MAJOR;
     const tonic = 60 + (def.key || 0);
     const rhBase = tonic + (def.rhOctave ?? 0) * 12;
@@ -309,23 +312,24 @@ export const HAPPY_BIRTHDAY = {
     lh: ["1:-14*3", "1:-9*3", "1:-12*3", "1:-14*3"],
 };
 
-/* ----- 小步舞曲 Minuet in G — 巴赫 ----- */
-export const MINUET = {
-    id: "minuet", title: "小步舞曲", subtitle: "Minuet in G", composer: "巴赫",
-    difficulty: 2, key: 0, minor: false, bpm: 112, timeSig: 3,
-    rh: [
-        "1:7 .5:9 1:11 .5:12 1:14 12 9*2",
-        "1:7 9 11 12 14*2 7*2",
-        "1:12 14 16 12 14*2 11*2",
-        "1:9 11 12 9 11*2 7*2",
-    ],
-    lh: ["1:-14*3", "1:-14 -9 -14", "1:-12*3", "1:-14*3"],
-};
+export const MINUET = MUTOPIA_SCORES.find((score) => score.id === "minuet");
 
 export const BUILTIN_SCORES = [
     CASTLE_IN_THE_SKY, FUR_ELISE, CANON, TWINKLE,
     ODE_TO_JOY, JASMINE, HAPPY_BIRTHDAY, MINUET,
+    ...MUTOPIA_SCORES.filter((score) => score !== MINUET),
 ];
+
+function compileImportedScore({ rh, lh, ...score }) {
+    const events = [];
+    for (const [hand, notes] of Object.entries({ rh, lh })) {
+        for (const [beat, offBeat, note, velocity] of notes) {
+            events.push({ beat, offBeat, duration: offBeat - beat, note, velocity, hand });
+        }
+    }
+    events.sort((a, b) => a.beat - b.beat || a.note - b.note);
+    return { ...score, events, pedalEvents: score.pedalEvents ?? [] };
+}
 
 const cache = new Map();
 
@@ -337,5 +341,6 @@ export function getBuiltinScores() {
 }
 
 export function getScoreById(id) {
-    return getBuiltinScores().find((s) => s.id === id) || null;
+    getBuiltinScores();
+    return cache.get(id) || null;
 }

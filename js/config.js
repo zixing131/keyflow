@@ -45,6 +45,7 @@ export const LOCAL_PROFILE_ID = "local:display";
 export const SOURCE_KEYBOARD = "keyboard";
 export const SOURCE_POINTER = "pointer";
 export const SOURCE_SIMULATOR = "simulator";
+export const SOURCE_SCORE = "score";
 
 /**
  * Named keyboard presets. Core logic never switches on 25/49/61/88;

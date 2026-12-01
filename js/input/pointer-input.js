@@ -20,6 +20,7 @@ export class PointerInput {
 
     start() {
         this.root.addEventListener("pointerdown", this.onDown);
+        this.root.addEventListener("lostpointercapture", this.onUp);
         window.addEventListener("pointermove", this.onMove);
         window.addEventListener("pointerup", this.onUp);
         window.addEventListener("pointercancel", this.onUp);
@@ -124,6 +125,7 @@ export class PointerInput {
             sourceId: SOURCE_POINTER,
         }).forEach((ev) => {
             ev.sourceLabel = "pointer";
+            ev.inputId = pointerId;
             this.router.ingest(ev);
         });
     }
@@ -144,6 +146,7 @@ export class PointerInput {
             sourceId: SOURCE_POINTER,
         }).forEach((ev) => {
             ev.sourceLabel = "pointer";
+            ev.inputId = pointerId;
             this.router.ingest(ev);
         });
     }
@@ -152,7 +155,9 @@ export class PointerInput {
         const fallback = clamp(this.appState.settings.ui.computerVelocity, 1, 127);
         if (event.pointerType === "mouse") return fallback;
         const rect = keyEl.getBoundingClientRect();
-        const t = clamp((event.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
+        const rotated = document.documentElement.classList.contains("is-forced-rotate");
+        const depth = rotated ? rect.right - event.clientX : event.clientY - rect.top;
+        const t = clamp(depth / Math.max(1, rotated ? rect.width : rect.height), 0, 1);
         return clampVelocity(fallback * (0.72 + t * 0.28)) || fallback;
     }
 }

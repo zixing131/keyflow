@@ -25,25 +25,20 @@ import { ScorePanel } from "./ui/score-panel.js";
 
 const profileCache = new Map();
 
-function getDeviceProfile(sourceId = "") {
-    if (profileCache.has(sourceId)) return profileCache.get(sourceId);
-    if (sourceId.startsWith("midi:")) {
-        const id = sourceId.slice(5);
-        return profileCache.get(`midi:${id}`) || profileCache.get(id) || null;
-    }
-    return null;
+function getDeviceProfile(sourceId, fingerprint) {
+    return profileCache.get(sourceId) || profileCache.get(fingerprint) || null;
 }
 
-async function refreshProfileCache() {
-    try {
-        const all = await deviceProfiles.getAll();
-        profileCache.clear();
-        all.forEach((p) => {
-            profileCache.set(p.id, p);
-            if (p.fingerprint) profileCache.set(p.fingerprint, p);
-        });
-    } catch (err) {
-        logger.warn("profile cache refresh failed", err);
+function cacheProfile(profile) {
+    profileCache.set(profile.id, profile);
+    if (profile.fingerprint) profileCache.set(profile.fingerprint, profile);
+}
+
+async function loadProfileCache() {
+    const profiles = await deviceProfiles.getAll();
+    profiles.sort((a, b) => a.updatedAt - b.updatedAt);
+    for (const profile of profiles) {
+        if (!profileCache.has(profile.id)) cacheProfile(profile);
     }
 }
 
@@ -137,7 +132,8 @@ async function boot() {
         navWindow: $("#piano-nav-window"),
     });
     piano.render();
-    refreshProfileCache().catch((err) => logger.warn("profile cache", err));
+    eventBus.on("profile:saved", cacheProfile);
+    const profilesReady = loadProfileCache().catch((err) => logger.warn("profile cache", err));
 
     const inputs = new InputManager({
         router,
@@ -162,7 +158,7 @@ async function boot() {
     new RangeDetect({ router, appState, notifications });
     new Toolbar({ appState, router, piano });
     new MobilePlay({ piano });
-    new ScorePanel({ audio, router, pianoView: piano, appState });
+    new ScorePanel({ audio, router, pianoView: piano });
 
     const startPanel = appState.settings.ui.panel === "settings"
         ? "monitor"
@@ -225,11 +221,11 @@ async function boot() {
     if (!midiManager.supported) {
         $("#midi-unsupported").hidden = false;
     } else {
+        await profilesReady;
         await midiManager.autoConnectIfGranted();
         deviceSelector.render();
     }
 
-    eventBus.on("midi:ports", refreshProfileCache);
     logger.info("KeyFlow ready", { lang: i18n.getLanguage(), midi: midiManager.status });
 }
 

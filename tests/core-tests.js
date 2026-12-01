@@ -4,8 +4,12 @@ import { buildKeyboardLayout, computeDisplayRange } from "../js/utils/keyboard-l
 import { keyCount } from "../js/config.js";
 import { EVENT_TYPES } from "../js/midi/midi-utils.js";
 import { pointerLocalX } from "../js/utils/helpers.js";
-import { pianoVelocityGain } from "../js/audio/voice-manager.js";
-import { compileScore, TWINKLE, FUR_ELISE } from "../js/score/scores.js";
+import { pianoVelocityGain, VoiceManager } from "../js/audio/voice-manager.js";
+import { compileScore, FUR_ELISE, getBuiltinScores, getScoreById, TWINKLE } from "../js/score/scores.js";
+
+import { MidiRouter } from "../js/midi/midi-router.js";
+import { MODE_FOLLOW, MODE_TEACH, ScorePlayer } from "../js/score/score-player.js";
+import { eventBus } from "../js/utils/events.js";
 
 export function runKeyFlowTests(assert) {
     const parsed = parseMidiMessage([0x90, 0x3c, 0x64]);
@@ -103,4 +107,142 @@ export function runKeyFlowTests(assert) {
     const eliseRh = elise.events.filter((e) => e.hand === "rh");
     assert.equal(eliseRh[0].note, 76, "Für Elise starts on E5");
     assert.equal(eliseRh[1].note, 75, "Für Elise second note is D#5");
+
+    assert.equal(twinkle.events.filter((e) => e.hand === "rh").slice(0, 7).map((e) => e.note).join(","),
+        "60,60,67,67,69,69,67", "Twinkle's first phrase at concert pitch");
+
+    const catalog = getBuiltinScores();
+    const imported = catalog.filter((score) => score.sourceUrl);
+    assert.ok(imported.length >= 37, "Catalog includes at least 37 sourced editions");
+    assert.equal(new Set(catalog.map((score) => score.id)).size, catalog.length, "Every score has a unique id");
+    assert.equal(new Set(imported.map((score) => score.sourceUrl)).size, imported.length, "Each edition has a unique source");
+    assert.ok(imported.every((score) => score.events.some((e) => e.hand === "rh")
+        && score.events.some((e) => e.hand === "lh")), "Imported scores retain both staffs");
+    assert.ok(imported.every((score) => score.events.every((e, i) => e.beat >= 0
+        && e.offBeat > e.beat && e.offBeat <= score.beats
+        && Number.isInteger(e.note) && e.note >= 21 && e.note <= 108
+        && Number.isInteger(e.velocity) && e.velocity >= 1 && e.velocity <= 127
+        && (i === 0 || e.beat >= score.events[i - 1].beat))), "Imported MIDI note and timing data is playable");
+    const minuet = getScoreById("minuet");
+    assert.equal(minuet.events.filter((e) => e.hand === "rh").slice(0, 6).map((e) => e.note).join(","),
+        "74,67,69,71,72,74", "Petzold's Minuet uses the original G major opening");
+
+    testNoteRouting(assert);
+    testVoiceReuse(assert);
+    testScoreTransport(assert);
+}
+
+function testNoteRouting(assert) {
+    const heard = [];
+    const disconnected = [];
+    const settings = { ui: { transpose: 0 }, midi: { channel: "omni", velocityCurve: "linear" } };
+    const audio = { handle: (event) => heard.push(event), releaseSource: (id) => disconnected.push(id) };
+    let profile = { transpose: 0 };
+    const router = new MidiRouter({ audio, appState: { settings }, getDeviceProfile: () => profile });
+    const note = (type, sourceId, channel, inputId) => router.ingest({
+        type, sourceId, channel, inputId, note: 60, velocity: 100,
+    });
+    const { NOTE_ON, NOTE_OFF } = EVENT_TYPES;
+
+    note(NOTE_ON, "keyboard", 0, "KeyA");
+    settings.ui.transpose = 12;
+    settings.midi.channel = 1;
+    note(NOTE_OFF, "keyboard", 0, "KeyA");
+    assert.equal(heard.at(-1).note, 60, "Held input routes its Note Off to the original sounding pitch");
+    assert.equal(heard.at(-1).noteId, heard[0].noteId, "Note Off retains the identity of its Note On");
+
+    note(NOTE_ON, "score", 0, 0);
+    note(NOTE_ON, "pointer", 0, 1);
+    note(NOTE_ON, "midi:input", 0);
+    assert.equal(heard.at(-2).note, 60, "Score pitch stays written under input transpose and channel filter");
+    assert.equal(heard.at(-1).note, 72, "Local pointer stays playable under the external channel filter");
+    assert.ok(heard.every((e) => e.sourceId !== "midi:input"), "Channel filter still applies to MIDI input");
+
+    profile = { transpose: 5 };
+    note(NOTE_ON, "midi:input", 1);
+    assert.equal(heard.at(-1).note, 65, "The next MIDI note uses the current device profile");
+    const id = heard.at(-1).noteId;
+    profile = { transpose: 2 };
+    router.releaseSource("midi:input");
+    assert.equal(heard.at(-1).note, 65, "Device disconnect releases the pitch that was actually sounding");
+    assert.equal(heard.at(-1).noteId, id, "Device disconnect releases the matching voice identity");
+    assert.equal(disconnected.join(","), "midi:input", "Device disconnect resets only its own audio source");
+}
+
+function testVoiceReuse(assert) {
+    const voices = new VoiceManager({}, null, 8);
+    const first = voices.allocate(0, 60);
+    Object.assign(first, { channel: 0, note: 60, active: true });
+    voices.register(first);
+    first.forceStop();
+
+    const second = voices.allocate(0, 62);
+    Object.assign(second, { channel: 0, note: 62, active: true });
+    voices.register(second);
+    assert.equal(second, first, "An idle voice can be reused for a different pitch");
+    assert.equal(voices.find(0, 60), null, "A stopped voice is no longer indexed under its old pitch");
+    assert.equal(voices.find(0, 62), second, "Reused voice is indexed under its new pitch");
+    voices.panic();
+}
+
+function testScoreTransport(assert) {
+    const originalRequest = globalThis.requestAnimationFrame;
+    const originalCancel = globalThis.cancelAnimationFrame;
+    let frame;
+    globalThis.requestAnimationFrame = (callback) => { frame = callback; return 1; };
+    globalThis.cancelAnimationFrame = () => { frame = null; };
+
+    const audio = { ctx: { currentTime: 0 } };
+    const events = [];
+    const router = { ingest: (event) => events.push(event) };
+    const player = new ScorePlayer({ audio, router });
+    let progress;
+    const unsubscribe = eventBus.on("score:progress", (event) => { progress = event; });
+    const score = {
+        id: "fixture",
+        bpm: 120,
+        beats: 4,
+        pedal: false,
+        events: [
+            { beat: 0, duration: 0.5, note: 60, hand: "rh" },
+            { beat: 1, duration: 0.5, note: 62, hand: "rh" },
+            { beat: 2, duration: 0.5, note: 64, hand: "rh" },
+        ],
+    };
+    const advanceTime = (time) => { audio.ctx.currentTime = time; frame(); };
+    const played = () => events.filter((e) => e.type === EVENT_TYPES.NOTE_ON).map((e) => e.note).join(",");
+
+    try {
+        player.load(score);
+        player.play(MODE_FOLLOW);
+        advanceTime(0.02);
+        advanceTime(0.60);
+        assert.equal(played(), "60,62", "Follow mode schedules the opening notes at score pitch");
+        player.pause();
+        const position = progress.beat;
+        audio.ctx.currentTime = 3;
+        player.play(MODE_FOLLOW);
+        assert.equal(progress.beat, position, "Resuming preserves the paused beat");
+        advanceTime(3.48);
+        assert.equal(played(), "60,62,62,64", "Resume sustains the current note and proceeds to the next beat");
+        player.load({ ...score, id: "next" });
+        assert.equal(progress.progress, 0, "Changing scores resets displayed progress");
+
+        player.play(MODE_TEACH);
+        eventBus.emit("midi:performance", { type: EVENT_TYPES.NOTE_ON, sourceId: "keyboard",
+            note: 72, originalNote: 60, velocity: 80 });
+        assert.equal(progress.progress, 0, "Teaching does not accept the original key if its routed pitch is wrong");
+        eventBus.emit("midi:performance", { type: EVENT_TYPES.NOTE_ON, sourceId: "keyboard",
+            note: 60, originalNote: 48, velocity: 80 });
+        const step = progress.progress;
+        assert.ok(step > 0, "Teaching accepts the matching sounding pitch");
+        player.pause();
+        player.play(MODE_TEACH);
+        assert.equal(progress.progress, step, "Teaching resumes at the same step");
+    } finally {
+        player.destroy();
+        unsubscribe();
+        globalThis.requestAnimationFrame = originalRequest;
+        globalThis.cancelAnimationFrame = originalCancel;
+    }
 }

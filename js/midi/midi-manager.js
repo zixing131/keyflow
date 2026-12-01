@@ -76,14 +76,15 @@ export class MidiManager {
 
     #refreshPorts() {
         if (!this.access) return;
-        const prevInputIds = new Set(this.inputs.keys());
+        const previousInputs = new Map(this.inputs);
         const prevOutputIds = new Set(this.outputs.keys());
         this.inputs.clear();
         this.outputs.clear();
 
         this.access.inputs.forEach((input) => {
+            if (input.state === "disconnected") return;
             this.inputs.set(input.id, input);
-            if (!prevInputIds.has(input.id) && input.state === "connected") {
+            if (!previousInputs.has(input.id)) {
                 this.#ensureProfile(input);
                 eventBus.emit("notify", {
                     type: "info",
@@ -93,11 +94,13 @@ export class MidiManager {
             }
         });
         this.access.outputs.forEach((output) => {
-            this.outputs.set(output.id, output);
+            if (output.state !== "disconnected") this.outputs.set(output.id, output);
         });
 
-        for (const id of prevInputIds) {
+        for (const [id, input] of previousInputs) {
             if (!this.inputs.has(id)) {
+                input.onmidimessage = null;
+                this.router.releaseSource(`midi:${id}`);
                 eventBus.emit("notify", {
                     type: "warn",
                     key: "notify.midiDisconnected",
@@ -126,10 +129,13 @@ export class MidiManager {
             this.appState.set("midi.inputId", "all");
         }
         this.inputs.forEach((input) => {
-            input.onmidimessage = null;
-            if (inputId === "all" || input.id === inputId) {
-                input.onmidimessage = this._onMessage;
+            const selected = inputId === "all" || input.id === inputId;
+            const nextHandler = selected ? this._onMessage : null;
+            if (input.onmidimessage === nextHandler) return;
+            if (!selected && input.onmidimessage === this._onMessage) {
+                this.router.releaseSource(`midi:${input.id}`);
             }
+            input.onmidimessage = nextHandler;
         });
 
         const outputId = this.appState.settings.midi.outputId;
@@ -163,6 +169,7 @@ export class MidiManager {
         try {
             const input = event.target;
             const sourceId = `midi:${input.id}`;
+            const fingerprint = deviceFingerprint(input);
             const events = this.parser.parse(event.data, {
                 timestamp: event.timeStamp || performance.now(),
                 sourceId,
@@ -170,6 +177,7 @@ export class MidiManager {
             events.forEach((ev) => {
                 ev.sourceLabel = input.name || input.id;
                 ev.deviceId = input.id;
+                ev.deviceFingerprint = fingerprint;
                 this.router.ingest(ev);
             });
         } catch (err) {
@@ -201,6 +209,7 @@ export class MidiManager {
 
     #unbindAll() {
         this.inputs.forEach((input) => {
+            if (input.onmidimessage === this._onMessage) this.router.releaseSource(`midi:${input.id}`);
             input.onmidimessage = null;
         });
         if (this.access) {

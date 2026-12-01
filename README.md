@@ -45,6 +45,14 @@ Z 八度降   X 八度升   Space 延音   Esc PANIC
 
 `A` 对应基准音（默认 C4）。在输入框内打字时不会触发演奏。
 
+## 琴谱、跟弹与教学
+
+在 **琴谱** 标签页选择曲目，可按中文或外文曲名、作曲家、作品编号搜索。欣赏和跟弹模式按谱播放双手，跟弹时可以用电脑键盘、屏幕琴键或 MIDI 设备同时演奏。教学模式会亮出下一组右手琴键，并等待匹配的实际 MIDI 音高。暂停保留拍位或教学进度，停止和切换曲目会归零。
+
+琴谱使用原谱音高。本地移调和设备配置只作用于对应的演奏输入，亮键显示移调后的发声音符。输入通道筛选适用于外接 MIDI 和 MIDI Simulator，MIDI Thru 转发演奏输入。
+
+新增曲谱和替换后的佩措尔德《G 大调小步舞曲》来自 [Mutopia Project](https://www.mutopiaproject.org/)。每首曲目详情都提供原谱链接，对应版本均标为 [Public Domain](https://www.mutopiaproject.org/legal.html#publicdomain)。双手音符和节拍数据随页面一起提供，可离线使用。
+
 ## MIDI Simulator
 
 打开底部 **MIDI Simulator**。所有模拟消息都经过 `MidiParser → MidiRouter`，与真实 MIDI 设备同一路径。

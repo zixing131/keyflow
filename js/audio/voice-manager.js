@@ -1,9 +1,9 @@
 import { midiToFreq } from "../utils/notes.js";
 import { logger } from "../utils/logger.js";
 
-const NOTE_KEYS = (channel, note) => `${channel}:${note}`;
+const noteKey = (channel, note, noteId) => `${channel}:${note}:${noteId ?? ""}`;
 
-const waveCache = new Map();
+const wavesByContext = new WeakMap();
 let hammerBuffer = null;
 let hammerBufferRate = 0;
 
@@ -48,7 +48,12 @@ function getPianoWave(ctx, note, velN) {
     const noteBucket = Math.round(note / 3);
     const velBucket = Math.round(velN * 6);
     const key = `${noteBucket}:${velBucket}`;
-    const cached = waveCache.get(key);
+    let waves = wavesByContext.get(ctx);
+    if (!waves) {
+        waves = new Map();
+        wavesByContext.set(ctx, waves);
+    }
+    const cached = waves.get(key);
     if (cached) return cached;
 
     const partials = 32;
@@ -73,18 +78,20 @@ function getPianoWave(ctx, note, velN) {
     }
 
     const wave = ctx.createPeriodicWave(real, imag, { disableNormalization: false });
-    waveCache.set(key, wave);
+    waves.set(key, wave);
     return wave;
 }
 
 export class Voice {
-    constructor(ctx, destination) {
+    constructor(ctx, destination, onStopped) {
         this.ctx = ctx;
         this.destination = destination;
+        this.onStopped = onStopped;
         this.active = false;
         this.releasing = false;
         this.held = false;
         this.sustained = false;
+        this.sostenuto = false;
         this.channel = 0;
         this.note = 0;
         this.baseFreq = 440;
@@ -98,7 +105,7 @@ export class Voice {
         this.panner = null;
     }
 
-    start({ note, channel, velocity, time, envelope, soft, pan, brightness, hand }) {
+    start({ note, noteId, channel, frequency = midiToFreq(note), velocity, time, envelope, soft, pan, brightness, hand }) {
         this.forceStop();
         const ctx = this.ctx;
         const now = Math.max(ctx.currentTime, time ?? ctx.currentTime);
@@ -138,13 +145,12 @@ export class Voice {
         this.osc1.setPeriodicWave(wave);
         this.osc2.setPeriodicWave(wave);
         this.oscFund.type = "sine";
-        const f0 = midiToFreq(note);
         // Cheap inharmonicity: stretch the second string slightly so
         // upper partials don't lock into a cheap electronic harmonic grid.
         const stretch = 1 + 0.00016 * (1 + rangeT * 2.4);
-        this.osc1.frequency.value = f0;
-        this.osc2.frequency.value = f0 * stretch;
-        this.oscFund.frequency.value = f0;
+        this.osc1.frequency.value = frequency;
+        this.osc2.frequency.value = frequency * stretch;
+        this.oscFund.frequency.value = frequency;
         const spread = note < 40 ? 0.8 : note < 72 ? 1.4 : 2.0;
         this.osc2.detune.value = (noteRand(note) - 0.5) * spread + 0.35;
 
@@ -200,8 +206,10 @@ export class Voice {
         this.releasing = false;
         this.held = true;
         this.sustained = false;
+        this.sostenuto = false;
         this.channel = channel;
         this.note = note;
+        this.noteId = noteId;
         this.baseFreq = midiToFreq(note);
         this.velocity = velocity;
         this.startTime = now;
@@ -287,8 +295,9 @@ export class Voice {
     release(time) {
         if (!this.active || this.releasing) return;
         this.held = false;
+        this.sustained = false;
         this.releasing = true;
-        const now = time ?? this.ctx.currentTime;
+        const now = Math.max(this.ctx.currentTime, time ?? this.ctx.currentTime);
         const rel = Math.max(0.04, this.releaseTime || 0.3) * (0.78 + (1 - this.note / 127) * 0.4);
         try {
             this.gain.gain.cancelScheduledValues(now);
@@ -312,6 +321,7 @@ export class Voice {
     }
 
     #stopNow() {
+        if (this.active) this.onStopped?.(this);
         clearTimeout(this._stopTimer);
         const oscillators = [this.osc1, this.osc2, this.oscFund, this._hammer, this._thump];
         oscillators.forEach((node) => {
@@ -340,6 +350,7 @@ export class Voice {
         this.releasing = false;
         this.held = false;
         this.sustained = false;
+        this.sostenuto = false;
     }
 }
 
@@ -348,14 +359,17 @@ export class VoiceManager {
         this.ctx = ctx;
         this.destination = destination;
         this.voices = [];
-        this.setPolyphony(polyphony);
         this.byNote = new Map();
+        this.setPolyphony(polyphony);
     }
 
     setPolyphony(n) {
         const count = Math.max(8, n | 0);
         while (this.voices.length < count) {
-            this.voices.push(new Voice(this.ctx, this.destination));
+            this.voices.push(new Voice(this.ctx, this.destination, (voice) => {
+                const key = noteKey(voice.channel, voice.note, voice.noteId);
+                if (this.byNote.get(key) === voice) this.byNote.delete(key);
+            }));
         }
         while (this.voices.length > count) {
             const v = this.voices.pop();
@@ -363,9 +377,8 @@ export class VoiceManager {
         }
     }
 
-    allocate(channel, note) {
-        const key = NOTE_KEYS(channel, note);
-        const existing = this.byNote.get(key);
+    allocate(channel, note, noteId) {
+        const existing = this.find(channel, note, noteId);
         if (existing?.active && !existing.releasing) {
             existing.held = false;
             existing.sustained = false;
@@ -387,11 +400,11 @@ export class VoiceManager {
     }
 
     register(voice) {
-        this.byNote.set(NOTE_KEYS(voice.channel, voice.note), voice);
+        this.byNote.set(noteKey(voice.channel, voice.note, voice.noteId), voice);
     }
 
-    find(channel, note) {
-        return this.byNote.get(NOTE_KEYS(channel, note)) || null;
+    find(channel, note, noteId) {
+        return this.byNote.get(noteKey(channel, note, noteId)) || null;
     }
 
     forChannel(channel, fn) {
@@ -411,5 +424,3 @@ export class VoiceManager {
         this.byNote.clear();
     }
 }
-
-export { NOTE_KEYS };

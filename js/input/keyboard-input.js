@@ -5,7 +5,7 @@ import {
 } from "../config.js";
 import { clamp, clampMidi, clampVelocity, isEditableTarget, $ } from "../utils/helpers.js";
 import { eventBus } from "../utils/events.js";
-import { encodeCc, encodeNoteOff, encodeNoteOn, EVENT_TYPES } from "../midi/midi-utils.js";
+import { encodeCc, encodeNoteOff, encodeNoteOn } from "../midi/midi-utils.js";
 import { parseMidiMessage } from "../midi/midi-parser.js";
 import { CC } from "../midi/midi-utils.js";
 
@@ -13,7 +13,7 @@ export class KeyboardInput {
     constructor({ router, appState }) {
         this.router = router;
         this.appState = appState;
-        this.pressedKeys = new Set();
+        this.pressedKeys = new Map();
         this.heldNotes = new Map();
         this.waitingBind = false;
         this.onKeyDown = this.onKeyDown.bind(this);
@@ -31,12 +31,7 @@ export class KeyboardInput {
     }
 
     clear() {
-        for (const [code, note] of this.heldNotes) {
-            this.#emitNoteOff(note);
-            this.heldNotes.delete(code);
-        }
-        if (this.pressedKeys.has("Space")) this.#emitSustain(false);
-        this.pressedKeys.clear();
+        for (const code of this.pressedKeys.keys()) this.#releaseKey(code);
     }
 
     onKeyDown(event) {
@@ -61,67 +56,67 @@ export class KeyboardInput {
         const action = this.appState.settings.keyboardMapping[event.code];
         if (!action) return;
 
-        this.pressedKeys.add(event.code);
+        this.pressedKeys.set(event.code, action.type);
         if (action.type === "noteOffset" || action.type === "sustain") event.preventDefault();
-        this.#dispatch(action, "down", event.code);
+        this.#dispatch(action, event.code);
     }
 
     onKeyUp(event) {
-        if (isEditableTarget(event.target) && !this.pressedKeys.has(event.code)) return;
-        if (!this.pressedKeys.has(event.code)) return;
-        this.pressedKeys.delete(event.code);
-        const action = this.appState.settings.keyboardMapping[event.code];
-        if (!action) return;
-        this.#dispatch(action, "up", event.code);
+        this.#releaseKey(event.code);
     }
 
-    #dispatch(action, phase, code) {
+    #releaseKey(code) {
+        const type = this.pressedKeys.get(code);
+        this.pressedKeys.delete(code);
+        const note = this.heldNotes.get(code);
+        if (note != null) {
+            this.heldNotes.delete(code);
+            this.#emitNoteOff(note, code);
+        }
+        if (type === "sustain" && ![...this.pressedKeys.values()].includes("sustain")) {
+            this.#emitSustain(false);
+        }
+    }
+
+    #dispatch(action, code) {
         switch (action.type) {
             case "noteOffset":
-                this.#handleNote(action.offset || 0, phase, code);
+                this.#handleNote(action.offset || 0, code);
                 break;
             case "sustain":
-                if (phase === "down") this.#emitSustain(true);
-                if (phase === "up") this.#emitSustain(false);
+                this.#emitSustain(true);
                 break;
             case "octaveUp":
-                if (phase === "down") this.#shiftBase(12);
+                this.#shiftBase(12);
                 break;
             case "octaveDown":
-                if (phase === "down") this.#shiftBase(-12);
+                this.#shiftBase(-12);
                 break;
             case "semitoneUp":
-                if (phase === "down") this.#shiftTranspose(1);
+                this.#shiftTranspose(1);
                 break;
             case "semitoneDown":
-                if (phase === "down") this.#shiftTranspose(-1);
+                this.#shiftTranspose(-1);
                 break;
             case "velocityUp":
-                if (phase === "down") this.#shiftVelocity(5);
+                this.#shiftVelocity(5);
                 break;
             case "velocityDown":
-                if (phase === "down") this.#shiftVelocity(-5);
+                this.#shiftVelocity(-5);
                 break;
             case "panic":
-                if (phase === "down") eventBus.emit("action:panic");
+                eventBus.emit("action:panic");
                 break;
             default:
-                if (phase === "down") eventBus.emit(`action:${action.type}`);
+                eventBus.emit(`action:${action.type}`);
                 break;
         }
     }
 
-    #handleNote(offset, phase, code) {
-        const base = this.appState.settings.ui.baseNote;
-        const note = clampMidi(base + offset);
-        if (phase === "down") {
-            this.heldNotes.set(code, note);
-            this.#emitNoteOn(note);
-        } else {
-            const held = this.heldNotes.get(code);
-            this.heldNotes.delete(code);
-            this.#emitNoteOff(held ?? note);
-        }
+    #handleNote(offset, code) {
+        const note = clampMidi(this.appState.settings.ui.baseNote + offset);
+        this.heldNotes.set(code, note);
+        this.#emitNoteOn(note, code);
     }
 
     #shiftBase(delta) {
@@ -139,7 +134,7 @@ export class KeyboardInput {
         this.appState.set("ui.computerVelocity", clamp(next, 1, 127));
     }
 
-    #emitNoteOn(note) {
+    #emitNoteOn(note, code) {
         const velocity = clamp(this.appState.settings.ui.computerVelocity, 1, 127);
         const raw = encodeNoteOn(0, note, velocity);
         parseMidiMessage(raw, {
@@ -147,17 +142,19 @@ export class KeyboardInput {
             sourceId: SOURCE_KEYBOARD,
         }).forEach((ev) => {
             ev.sourceLabel = "keyboard";
+            ev.inputId = code;
             this.router.ingest(ev);
         });
     }
 
-    #emitNoteOff(note) {
+    #emitNoteOff(note, code) {
         const raw = encodeNoteOff(0, note, 64);
         parseMidiMessage(raw, {
             timestamp: performance.now(),
             sourceId: SOURCE_KEYBOARD,
         }).forEach((ev) => {
             ev.sourceLabel = "keyboard";
+            ev.inputId = code;
             this.router.ingest(ev);
         });
     }

@@ -1,6 +1,6 @@
-import { WHITE_KEY_WIDTH_PX } from "../config.js";
+import { SOURCE_SCORE, WHITE_KEY_WIDTH_PX } from "../config.js";
 import { eventBus } from "../utils/events.js";
-import { $, clamp, pointerLocalX } from "../utils/helpers.js";
+import { clamp, pointerLocalX } from "../utils/helpers.js";
 import { midiNoteToName } from "../utils/notes.js";
 import { buildKeyboardLayout, computeDisplayRange } from "../utils/keyboard-layout.js";
 import { i18n } from "../i18n/i18n.js";
@@ -27,6 +27,8 @@ export class PianoView {
         this.navWindow = navWindow;
         this.keys = new Map();
         this.sources = new Map();
+        this.guides = new Set();
+        this.scoreRange = null;
         this.layout = null;
         this.centerOnNextZoom = false;
 
@@ -57,11 +59,24 @@ export class PianoView {
 
     displayRange() {
         const ui = this.appState.settings.ui;
-        return computeDisplayRange(
+        const range = computeDisplayRange(
             { minNote: ui.minNote, maxNote: ui.maxNote },
             ui.displayMode,
             { minNote: ui.customDisplayMin, maxNote: ui.customDisplayMax },
         );
+
+        if (!this.scoreRange) return range;
+        return {
+            minNote: Math.min(range.minNote, this.scoreRange.minNote),
+            maxNote: Math.max(range.maxNote, this.scoreRange.maxNote),
+        };
+    }
+
+    setScoreRange(range) {
+        const before = this.displayRange();
+        this.scoreRange = range;
+        const after = this.displayRange();
+        if (before.minNote !== after.minNote || before.maxNote !== after.maxNote) this.render();
     }
 
     render() {
@@ -69,7 +84,6 @@ export class PianoView {
         this.layout = buildKeyboardLayout(range.minNote, range.maxNote);
         this.root.innerHTML = "";
         this.keys.clear();
-        this.sources.clear();
         const whites = document.createElement("div");
         whites.className = "piano-whites";
         const blacks = document.createElement("div");
@@ -157,13 +171,14 @@ export class PianoView {
 
     clearActive() {
         this.sources.clear();
+        this.guides.clear();
         this.keys.forEach((el) => el.classList.remove("is-active", "is-guide"));
     }
 
     #onGuide({ note, on }) {
-        const el = this.keys.get(note);
-        if (!el) return;
-        el.classList.toggle("is-guide", Boolean(on));
+        if (on) this.guides.add(note);
+        else this.guides.delete(note);
+        this.keys.get(note)?.classList.toggle("is-guide", Boolean(on));
         if (on && this.appState.settings.ui.autoFollow) this.#follow(note);
     }
 
@@ -280,22 +295,14 @@ export class PianoView {
     }
 
     #onEvent(event) {
+        const { note } = event;
         if (event.type === EVENT_TYPES.NOTE_ON) {
-            const note = this.#visualNote(event);
-            if (note == null) return;
             this.#addSource(note, token(event));
-            if (this.appState.settings.ui.autoFollow) this.#follow(note);
+            const follow = this.appState.settings.ui.autoFollow;
+            if (follow && (event.sourceId !== SOURCE_SCORE || event.hand !== "lh")) this.#follow(note);
         } else if (event.type === EVENT_TYPES.NOTE_OFF) {
-            const note = this.#visualNote(event);
-            if (note == null) return;
             this.#removeSource(note, token(event));
         }
-    }
-
-    #visualNote(event) {
-        if (event.originalNote != null && this.keys.has(event.originalNote)) return event.originalNote;
-        if (this.keys.has(event.note)) return event.note;
-        return null;
     }
 
     #addSource(note, src) {
@@ -315,9 +322,8 @@ export class PianoView {
     }
 
     #restoreActive() {
-        for (const note of this.sources.keys()) {
-            this.keys.get(note)?.classList.add("is-active");
-        }
+        for (const note of this.sources.keys()) this.keys.get(note)?.classList.add("is-active");
+        for (const note of this.guides) this.keys.get(note)?.classList.add("is-guide");
     }
 
     #follow(note) {
@@ -334,7 +340,5 @@ export class PianoView {
 }
 
 function token(event) {
-    return `${event.sourceId || "src"}:${event.channel ?? 0}`;
+    return event.noteId ?? `${event.sourceId || "src"}:${event.channel ?? 0}`;
 }
-
-void $;

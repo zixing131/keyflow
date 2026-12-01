@@ -64,7 +64,7 @@
         <select id="select-midi-output" class="select"></select>
       </label>
       <label class="field">
-        <span data-i18n="midi.channel">Channel</span>
+        <span data-i18n="midi.inputChannel">Input channel</span>
         <select id="toolbar-channel" class="select" data-channels="omni" data-setting-sync="midi.channel"></select>
       </label>
       <label class="field">
@@ -293,21 +293,25 @@
 
         <div class="panel" data-workspace-panel="scores" id="score-panel" hidden>
           <div class="panel-toolbar">
-            <select id="score-mode" class="select">
-              <option value="play">🎵 欣赏模式</option>
-              <option value="follow">🎶 跟弹模式</option>
-              <option value="teach">🎓 教学模式</option>
+            <select id="score-mode" class="select" data-i18n-aria="score.mode">
+              <option value="play" data-i18n="score.listen">Listen</option>
+              <option value="follow" data-i18n="score.follow">Play Along</option>
+              <option value="teach" data-i18n="score.teach">Learn</option>
             </select>
             <div class="panel-actions">
-              <button type="button" id="score-prev" class="btn btn-small">‹</button>
-              <button type="button" id="score-play" class="btn btn-small">▶ Play</button>
-              <button type="button" id="score-pause" class="btn btn-small">⏸ Pause</button>
-              <button type="button" id="score-stop" class="btn btn-small">⏹ Stop</button>
-              <button type="button" id="score-next" class="btn btn-small">›</button>
+              <button type="button" id="score-prev" class="btn btn-small" data-i18n-aria="score.previous">‹</button>
+              <button type="button" id="score-play" class="btn btn-small" data-i18n="score.play">▶ Play</button>
+              <button type="button" id="score-pause" class="btn btn-small" data-i18n="score.pause">⏸ Pause</button>
+              <button type="button" id="score-stop" class="btn btn-small" data-i18n="score.stop">⏹ Stop</button>
+              <button type="button" id="score-next" class="btn btn-small" data-i18n-aria="score.next">›</button>
             </div>
           </div>
           <div id="score-info" class="score-info"></div>
-          <div class="score-progress"><div id="score-progress-bar" class="score-progress-bar" style="width:0%"></div></div>
+          <div id="score-progress" class="score-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria="score.progress">
+            <div id="score-progress-bar" class="score-progress-bar" style="width:0%"></div>
+          </div>
+          <input id="score-search" type="search" data-i18n-aria="score.search" data-i18n-placeholder="score.search" placeholder="Search scores">
+          <p id="score-search-empty" data-i18n="score.noResults" hidden>No matching scores</p>
           <div id="score-list" class="score-list"></div>
         </div>
       </div>
@@ -358,7 +362,7 @@
         <div data-settings-panel="midi" class="settings-grid" hidden>
           <label class="field checkbox"><input id="setting-thru" type="checkbox"> <span data-i18n="midi.thru">MIDI Thru</span></label>
           <label class="field checkbox"><input id="setting-sysex" type="checkbox"> <span data-i18n="midi.sysex">Enable SysEx</span></label>
-          <label class="field"><span data-i18n="midi.channel">Channel</span>
+          <label class="field"><span data-i18n="midi.inputChannel">Input channel</span>
             <select id="setting-channel" data-channels="omni"></select>
           </label>
           <label class="field"><span data-i18n="settings.velocityCurve">Velocity curve</span>
