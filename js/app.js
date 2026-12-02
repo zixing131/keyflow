@@ -139,7 +139,6 @@ async function boot() {
         router,
         appState,
         pianoRoot: $("#piano"),
-        pianoScroll: $("#piano-scroll"),
         piano,
     });
     inputs.start();
@@ -206,19 +205,24 @@ async function boot() {
     });
     eventBus.on("piano:rebuild", () => piano.render());
 
-    const unlock = async () => {
-        const ok = await audio.resume();
-        if (ok) {
-            $("#audio-banner").hidden = true;
-            window.removeEventListener("pointerdown", unlock);
-            window.removeEventListener("keydown", unlock);
+    const gestures = ["pointerdown", "pointerup", "touchend", "click", "keydown"];
+    const unlock = (event) => {
+        if (event.type === "pointerdown" && event.pointerType === "touch") return;
+        audio.resume().then(syncAudioUnlock).catch((err) => logger.debug("audio unlock skipped", err));
+    };
+    const syncAudioUnlock = () => {
+        const waiting = audio.ctx.state === "suspended" || audio.ctx.state === "interrupted";
+        $("#audio-banner").hidden = !waiting;
+        for (const type of gestures) {
+            if (waiting) window.addEventListener(type, unlock, { passive: true });
+            else window.removeEventListener(type, unlock);
         }
     };
-    window.addEventListener("pointerdown", unlock);
-    window.addEventListener("keydown", unlock);
-    if (audio.ctx.state === "suspended") $("#audio-banner").hidden = false;
+    audio.ctx.addEventListener?.("statechange", syncAudioUnlock);
+    syncAudioUnlock();
 
     if (!midiManager.supported) {
+        document.documentElement.classList.add("midi-unavailable");
         $("#midi-unsupported").hidden = false;
     } else {
         await profilesReady;

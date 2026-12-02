@@ -1,8 +1,8 @@
 /**
  * Built-in piano scores.
- * Melodies use a compact DSL: each line is space-separated tokens,
- * "beats:degree1,degree2" or just "degree" with default beats per line.
- * "r" = rest. "*multiplier" or "/divisor" adjust beat count.
+ * Each string contains one or more measures separated by |.
+ * "beats:degree1,degree2" plays a chord; a bare degree lasts one beat.
+ * "r" = rest. A shared pickup may precede the first full measure.
  * Degrees are scale degrees (0 = tonic, 1 = 2nd, ...), negative = below.
  * Suffix "#" / "b" for accidentals.
  */
@@ -41,26 +41,29 @@ function parseToken(text, defBeats, scale) {
     return { degrees, beats };
 }
 
-function parseTrack(lines, defBeats, scale) {
+function parseTrack(lines, scale, { id, timeSig, pickupBeats }) {
     const events = [];
     let cursor = 0;
-    for (const line of lines) {
-        const tokens = String(line).trim().split(/\s+/);
-        for (const raw of tokens) {
-            if (!raw || raw === "|") continue;
-            const m = raw.match(/^([\d.]+):(.*)$/);
-            let beats = defBeats, rest = raw;
-            if (m) { beats = Number(m[1]); rest = m[2]; }
-            const parsed = parseToken(rest, beats, scale);
-            if (parsed.rest) { cursor += parsed.beats; }
-            else { events.push({ beat: cursor, duration: parsed.beats, degrees: parsed.degrees }); cursor += parsed.beats; }
+    const bars = lines.flatMap((line) => line.split("|"));
+    for (const [index, bar] of bars.entries()) {
+        const start = cursor;
+        for (const raw of bar.trim().split(/\s+/)) {
+            if (!raw) continue;
+            const explicit = raw.match(/^([\d.]+):(.*)$/);
+            const duration = explicit ? Number(explicit[1]) : 1;
+            const parsed = parseToken(explicit ? explicit[2] : raw, duration, scale);
+            if (!Number.isFinite(parsed.beats) || parsed.beats <= 0) {
+                throw new RangeError(`${id}: invalid duration "${raw}" in measure ${index + 1}`);
+            }
+            if (!parsed.rest) events.push({ beat: cursor, duration: parsed.beats, degrees: parsed.degrees });
+            cursor += parsed.beats;
+        }
+        const expected = index === 0 && pickupBeats != null ? pickupBeats : timeSig;
+        if (Math.abs(cursor - start - expected) > 1e-6) {
+            throw new RangeError(`${id}: measure ${index + 1} has ${cursor - start} beats, expected ${expected}`);
         }
     }
-    return events;
-}
-
-function clampPiano(note, lo, hi) {
-    return Math.max(lo, Math.min(hi, Math.round(note)));
+    return { events, beats: cursor };
 }
 
 function metricAccent(beat, timeSig) {
@@ -138,11 +141,14 @@ export function compileScore(def) {
     const timeSig = def.timeSig || 4;
     const events = [];
 
-    const pushNotes = (track, base, vel0, hand, lo, hi) => {
+    const pushNotes = (track, base, vel0, hand) => {
         for (const e of track) {
             const chordSize = e.degrees.length;
             for (const deg of e.degrees) {
-                const note = clampPiano(base + deg, lo, hi);
+                const note = base + deg;
+                if (!Number.isInteger(note) || note < 21 || note > 108) {
+                    throw new RangeError(`${def.id}: invalid piano note ${note} at beat ${e.beat}`);
+                }
                 // Chord tones quieter than the top/melody tone.
                 const chordMul = hand === "lh"
                     ? (chordSize > 1 ? 0.82 : 1)
@@ -158,12 +164,18 @@ export function compileScore(def) {
         }
     };
 
-    pushNotes(parseTrack(def.rh, 1, scale), rhBase, rhVel, "rh", 48, 96);
-    pushNotes(parseTrack(def.lh || [], 1, scale), lhBase, lhVel, "lh", 28, 72);
+    const meter = { id: def.id, timeSig, pickupBeats: def.pickupBeats };
+    const right = parseTrack(def.rh, scale, meter);
+    const left = def.lh?.length ? parseTrack(def.lh, scale, meter) : null;
+    if (left && left.beats !== right.beats) {
+        throw new RangeError(`${def.id}: right and left hands end on different beats`);
+    }
+    pushNotes(right.events, rhBase, rhVel, "rh");
+    if (left) pushNotes(left.events, lhBase, lhVel, "lh");
     // RH slightly overlapping (cantabile); LH shorter so pedal blends harmony.
     applyLegatoCutoffs(events, 1.12, 0.78);
     events.sort((a, b) => a.beat - b.beat || a.note - b.note);
-    const beats = events.reduce((m, e) => Math.max(m, e.beat + e.duration), 0);
+    const beats = right.beats;
     const pedalBeats = markPedalChanges(events, timeSig);
     return { ...def, timeSig, events, beats, pedalBeats };
 }
@@ -173,143 +185,162 @@ export function compileScore(def) {
  */
 export const CASTLE_IN_THE_SKY = {
     id: "castle-in-the-sky", title: "天空之城", subtitle: "Carrying You", composer: "久石让",
-    difficulty: 2, key: 0, minor: false, bpm: 120, timeSig: 4, pedal: true,
+    difficulty: 2, key: 0, minor: false, bpm: 120, timeSig: 4, pickupBeats: 1, pedal: true,
     rhVelocity: 94, lhVelocity: 48,
     rh: [
         // 6 7 | 1'. 7 1' 3' | 7 - - 3 | 6. 5 6 1' |
-        ".5:5 .5:6  1.5:7 .5:6 1:7 9  3:6 1:2  1.5:5 .5:4 1:5 7",
+        ".5:5 .5:6 | 1.5:7 .5:6 1:7 9 | 3:6 1:2 | 1.5:5 .5:4 1:5 7",
         // 5 - - 3 | 4. 3 4 1' | 3 - - 1' | 7. #4 #4 7 | 7 - - 6 7 |
-        "3:4 1:2  1.5:3 .5:2 1:3 7  3:2 1:7  1.5:6 .5:3# 1:3# 6  3:6 .5:5 .5:6",
+        "3:4 1:2 | 1.5:3 .5:2 1:3 7 | 3:2 1:7 | 1.5:6 .5:3# 1:3# 6 | 3:6 .5:5 .5:6",
         // 1'. 7 1' 3' | 7 - - 3 | 6. 5 6 1' | 5 - - 3 | 4 1' 7 7 1' |
-        "1.5:7 .5:6 1:7 9  3:6 1:2  1.5:5 .5:4 1:5 7  3:4 1:2  1:3 .5:7 .5:6 .5:6 .5:7",
+        "1.5:7 .5:6 1:7 9 | 3:6 1:2 | 1.5:5 .5:4 1:5 7 | 3:4 1:2 | 1:3 .5:7 .5:6 .5:6 1.5:7",
         // 2' 3' 1' 1' - | 1' 7 6 6 7 #5 | 6 - - 1' 2' | 3'. 2' 3' 5' | 2' - - 5 5 |
-        "1:8 .5:9 .5:7 2:7  1:7 .5:6 .5:5 .5:5 1:6 1:4#  3:5 .5:7 .5:8  1.5:9 .5:8 1:9 11  3:8 .5:4 .5:4",
+        "1:8 .5:9 .5:7 2:7 | 1:7 .5:6 .5:5 .5:5 .5:6 1:4# | 3:5 .5:7 .5:8 | 1.5:9 .5:8 1:9 11 | 3:8 .5:4 .5:4",
         // 1'. 7 1' 3' | 3' - - - | 6 7 1' 7 1' 2' | 1'. 5 5 - | 4 3 2 1' |
-        "1.5:7 .5:6 1:7 9  4:9  .5:5 .5:6 .5:7 .5:6 1:7 8  1.5:7 .5:4 2:4  1:3 .5:2 .5:1 1:7",
+        "1.5:7 .5:6 1:7 9 | 4:9 | .5:5 .5:6 .5:7 .5:6 1:7 8 | 1.5:7 .5:4 2:4 | 1:3 .5:2 .5:1 2:7",
         // 3' - - - | 6' - 5' - | 3' 2' 1' - 1' 1' | 2' 1' 2' 2' 5' | 3' - - 3' |
-        "4:9  2:12 2:11  .5:9 .5:8 2:7 .5:7 .5:7  1:8 .5:7 .5:8 .5:8 .5:11  3:9 1:9",
+        "4:9 | 2:12 2:11 | .5:9 .5:8 2:7 .5:7 .5:7 | 1:8 .5:7 .5:8 .5:8 1.5:11 | 3:9 1:9",
         // 6' - 5' - | 3' 2' 1' - 1' 1' | 2' 1' 2' 2 7 | 6 - - 6 7 | 1'. 7 1' 3' |
-        "2:12 2:11  .5:9 .5:8 2:7 .5:7 .5:7  1:8 .5:7 .5:8 .5:1 .5:6  3:5 .5:5 .5:6  1.5:7 .5:6 1:7 9",
+        "2:12 2:11 | .5:9 .5:8 2:7 .5:7 .5:7 | 1:8 .5:7 .5:8 .5:1 1.5:6 | 3:5 .5:5 .5:6 | 1.5:7 .5:6 1:7 9",
         // 7 - - 3 | 6. 5 6 1' | 5 - - 3 | 4. 3 4 1' | 3 - - 1' |
-        "3:6 1:2  1.5:5 .5:4 1:5 7  3:4 1:2  1.5:3 .5:2 1:3 7  3:2 1:7",
+        "3:6 1:2 | 1.5:5 .5:4 1:5 7 | 3:4 1:2 | 1.5:3 .5:2 1:3 7 | 3:2 1:7",
         // 7. #4 #4 7 | 7 - - 6 7 | 1'. 7 1' 3' | 7 - - 3 | 6. 5 6 1' |
-        "1.5:6 .5:3# 1:3# 6  3:6 .5:5 .5:6  1.5:7 .5:6 1:7 9  3:6 1:2  1.5:5 .5:4 1:5 7",
+        "1.5:6 .5:3# 1:3# 6 | 3:6 .5:5 .5:6 | 1.5:7 .5:6 1:7 9 | 3:6 1:2 | 1.5:5 .5:4 1:5 7",
         // 5 - - 3 | 4 1' 7 7 1' | 2' 3' 1' 1' - | 1' 7 6 6 7 #5 | 6 - - - ||
-        "3:4 1:2  1:3 .5:7 .5:6 .5:6 .5:7  1:8 .5:9 .5:7 2:7  1:7 .5:6 .5:5 .5:5 1:6 1:4#  4:5",
+        "3:4 1:2 | 1:3 .5:7 .5:6 .5:6 1.5:7 | 1:8 .5:9 .5:7 2:7 | 1:7 .5:6 .5:5 .5:5 .5:6 1:4# | 4:5",
     ],
     lh: [
         // 0 | 6̣ - - - | 3̣ - - - | 4̣ - - - |
-        "1:r  4:-2  4:-5  4:-4",
+        "1:r | 4:-2 | 4:-5 | 4:-4",
         // 1̣ | 2̣ | 1̣ | 7̣̣ | 3̣ |
-        "4:-7  4:-6  4:-7  4:-8  4:-5",
+        "4:-7 | 4:-6 | 4:-7 | 4:-8 | 4:-5",
         // 6̣ | 3̣ | 4̣ | 1̣ | 2̣ |
-        "4:-2  4:-5  4:-4  4:-7  4:-6",
+        "4:-2 | 4:-5 | 4:-4 | 4:-7 | 4:-6",
         // 5̣̣ | 3̣ | 6̣ | 1̣ | 7̣̣ |
-        "4:-10  4:-5  4:-2  4:-7  4:-8",
+        "4:-10 | 4:-5 | 4:-2 | 4:-7 | 4:-8",
         // 6̣ | 3̣ | 4̣ - 5̣ - | 1̣ | 2̣ |
-        "4:-2  4:-5  2:-4 2:-3  4:-7  4:-6",
+        "4:-2 | 4:-5 | 2:-4 2:-3 | 4:-7 | 4:-6",
         // 3̣ 7̣ 3 6 7 | 6̣ - 5̣ - | 4̣ | 5̣ | 1̣ - 7̣̣ - |
-        "1:-5 .5:-1 .5:2 .5:5 .5:6  2:-2 2:-3  4:-4  4:-3  2:-7 2:-8",
+        "2:-5 .5:-1 .5:2 .5:5 .5:6 | 2:-2 2:-3 | 4:-4 | 4:-3 | 2:-7 2:-8",
         // 6̣ - 5̣ - | 4̣ | 5̣ | 6̣ | 6̣ |
-        "2:-2 2:-3  4:-4  4:-3  4:-2  4:-2",
+        "2:-2 2:-3 | 4:-4 | 4:-3 | 4:-2 | 4:-2",
         // 3̣ | 4̣ | 1̣ | 2̣ | 1̣ |
-        "4:-5  4:-4  4:-7  4:-6  4:-7",
+        "4:-5 | 4:-4 | 4:-7 | 4:-6 | 4:-7",
         // 7̣̣ | 3̣ | 6̣ | 3̣ | 4̣ |
-        "4:-8  4:-5  4:-2  4:-5  4:-4",
+        "4:-8 | 4:-5 | 4:-2 | 4:-5 | 4:-4",
         // 1̣ | 2̣ | 6̣ | 2̣ | 6̣ ||
-        "4:-7  4:-6  4:-2  4:-6  4:-2",
+        "4:-7 | 4:-6 | 4:-2 | 4:-6 | 4:-2",
     ],
 };
 
-/* ----- 致爱丽丝 Für Elise — 贝多芬 ----- */
-export const FUR_ELISE = {
-    id: "fur-elise", title: "致爱丽丝", subtitle: "Für Elise", composer: "贝多芬",
-    difficulty: 3, key: -3, minor: true, bpm: 72, timeSig: 3, rhOctave: 1, lhOctave: 0,
-    rh: [
-        ".5:4 4b 4 4b 4 1 .5:3 1:2 .5:0 2.5:0",
-        ".5:-3 1:0 .5:2 2:4 .5:0 1:2 .5:4 2:2",
-        ".5:4 4b 4 4b 4 1 .5:3 1:2 .5:0 2.5:0",
-        ".5:-3 1:0 .5:2 2:4 .5:2 1:4 .5:6# 2:4",
-    ],
-    lh: [
-        "1.5:0 .5:-3 1:0",
-        "1:-7 .5:-3 1:0 .5:-3 1:-7*2",
-        "1.5:0 .5:-3 1:0",
-        "1:-7 .5:-3 1:0 .5:-3 1:-10*2",
-    ],
-};
+// Full two-staff score from Mutopia's public-domain Breitkopf & Härtel edition.
+export const FUR_ELISE = MUTOPIA_SCORES.find((score) => score.id === "fur-elise");
 
-/* ----- 卡农 Canon in D (C简化版) — 帕赫贝尔 ----- */
+/* ----- 卡农 — 原曲开头改编，移到 C 大调 ----- */
+const canonGround = "-7 -10 -9 -12 | -11 -14 -11 -10";
+const canonTheme = "9 8 7 6 | 5 4 5 6";
+const canonAnswer = "7 6 5 4 | 3 2 3 1";
+
 export const CANON = {
-    id: "canon", title: "卡农", subtitle: "Canon in D (C大调简化版)", composer: "帕赫贝尔",
-    difficulty: 3, key: 0, minor: false, bpm: 84,
-    rh: [
-        "1:7,12 9,14 6,11 7,12 4,9 2,7 4,9 0,4",
-        "1:11 12 14 11 9 7 9 11",
-        "1:7 6 7 4 2 4 2 -1",
-        "1:0 4 7 4 2 4 -1 0",
-    ],
-    lh: [
-        "2:-14 -10 -12 -9",
-        "2:-14 -10 -12 -9",
-        "2:-14 -10 -12 -9",
-        "2:-14 -10 -12 -9",
-    ],
+    id: "canon", title: "卡农", subtitle: "C 大调简化版", originalTitle: "Canon (C-major arrangement)",
+    composer: "帕赫贝尔", originalComposer: "Johann Pachelbel", opus: "P. 37",
+    referenceUrl: "https://commons.wikimedia.org/wiki/File:Pachelbel%27s_Canon_-_Mus.MS_16481-8_Page_1.jpg",
+    difficulty: 2, bpm: 72,
+    rh: ["4:r | 4:r", canonTheme, canonAnswer, canonTheme, canonAnswer, "4:0"],
+    lh: [canonGround, canonGround, canonGround, canonGround, canonGround, "4:-7"],
 };
 
-/* ----- 小星星 Twinkle Twinkle Little Star ----- */
+/* ----- 小星星 — 法国民谣，简易钢琴伴奏 ----- */
 export const TWINKLE = {
     id: "twinkle", title: "小星星", subtitle: "Twinkle Twinkle Little Star", composer: "法国民谣",
-    difficulty: 1, key: 0, minor: false, bpm: 100,
+    referenceUrl: "https://dme.mozarteum.at/DME/objs/pdf/nma_199_49_57.pdf",
+    difficulty: 1, bpm: 100,
     rh: [
-        "1:0 0 4 4 5 5 4*2",
-        "1:3 3 2 2 1 1 0*2",
-        "1:4 4 3 3 2 2 1*2",
-        "1:4 4 3 3 2 2 1*2",
-        "1:0 0 4 4 5 5 4*2",
-        "1:3 3 2 2 1 1 0*2",
+        "0 0 4 4 | 5 5 2:4",
+        "3 3 2 2 | 1 1 2:0",
+        "4 4 3 3 | 2 2 2:1",
+        "4 4 3 3 | 2 2 2:1",
+        "0 0 4 4 | 5 5 2:4",
+        "3 3 2 2 | 1 1 2:0",
     ],
-    lh: ["1:-14*4 -9*4", "1:-12*4 -14*4", "1:-9*4 -12*4", "1:-9*4 -12*4", "1:-14*4 -9*4", "1:-12*4 -14*4"],
+    lh: [
+        "4:-7 | 2:-4 2:-7",
+        "2:-4 2:-7 | 2:-3 2:-7",
+        "2:-7 2:-4 | 2:-7 2:-3",
+        "2:-7 2:-4 | 2:-7 2:-3",
+        "4:-7 | 2:-4 2:-7",
+        "2:-4 2:-7 | 2:-3 2:-7",
+    ],
 };
 
-/* ----- 欢乐颂 Ode to Joy — 贝多芬 ----- */
+/* ----- 欢乐颂 — 按 Mutopia 的旋律与低音声部移到 C 大调 ----- */
+const odeOpening = "2 2 3 4 | 4 3 2 1 | 0 0 1 2";
+
 export const ODE_TO_JOY = {
-    id: "ode-to-joy", title: "欢乐颂", subtitle: "Ode to Joy", composer: "贝多芬",
-    difficulty: 1, key: 0, minor: false, bpm: 108,
+    id: "ode-to-joy", title: "欢乐颂", subtitle: "C 大调简化版", originalTitle: "Ode to Joy (C-major arrangement)",
+    composer: "贝多芬", originalComposer: "Ludwig van Beethoven",
+    referenceUrl: "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=528",
+    difficulty: 1, bpm: 108,
     rh: [
-        "1:2 2 3 4 4 3 2 1 0 0 1 2 1.5:2 .5:1 2:1",
-        "1:2 2 3 4 4 3 2 1 0 0 1 2 1.5:1 .5:0 2:0",
-        "1:1 1 2 0 1 .5:2 1:3 .5:2 1:1 0 1 2",
-        "1.5:1 .5:0 2:1 1:1 2 1 0 1 .5:2 1:3 .5:2 1:1 0 1",
-        "1.5:0 .5:-3 2:0",
+        `${odeOpening} | 1.5:2 .5:1 2:1`,
+        `${odeOpening} | 1.5:1 .5:0 2:0`,
+        "1 1 2 0 | 1 .5:2 .5:3 2 0 | 1 .5:2 .5:3 2 1 | 0 1 2:-3",
+        `${odeOpening} | 1.5:1 .5:0 2:0`,
     ],
-    lh: ["1:-14*4 -9*4 -14*4", "1:-14*4 -9*4 -14*4", "1:-9*4 -14*4 -9*2 -12*2", "1:-9*2 -12*2 -14*4", "1:-14*4"],
+    lh: [
+        "-7 -7 -7 -7 | 1.5:-9 .5:-8 -7 -10 | -5 -5 -6 -7 | 1.5:-10 .5:-10 2:-10",
+        "-7 -7 -7 -7 | 1.5:-9 .5:-8 -7 -10 | -5 -5 -6 -7 | -10 -10 2:-14",
+        "-10 -10 -10 -10 | -10 -10 -10 -10 | -10 -10 -10# -10# | -9 -13 2:-10",
+        "-7 -7 -8b -8b | 1.5:-9 .5:-8 -7 -11 | -11 -12 -13 -14 | -10 -10 2:-14",
+    ],
 };
 
-/* ----- 茉莉花 Jasmine Flower — 江苏民歌 ----- */
+/* ----- 茉莉花 — 江苏民歌旋律，简易钢琴伴奏 ----- */
+const jasmineOpening = "2 .5:2 .5:4 .5:5 .5:7 .5:7 .5:5 | 4 .5:4 .5:5 2:4";
+
 export const JASMINE = {
-    id: "jasmine", title: "茉莉花", subtitle: "Jasmine Flower", composer: "江苏民歌",
-    difficulty: 2, key: 0, minor: false, bpm: 84,
+    id: "jasmine", title: "茉莉花", subtitle: "江苏民歌简化版", originalTitle: "Jasmine Flower (Jiangsu folk song)",
+    composer: "江苏民歌", originalComposer: "Jiangsu folk song",
+    referenceUrl: "https://hnwy-ecs-backup.oss-cn-beijing.aliyuncs.com/uploads/20200204/096467590f77eb418428adbbe6ddf177.pdf#page=6",
+    difficulty: 2, bpm: 84,
     rh: [
-        ".5:7 1:9 .5:11 1:12 1.5:11 .5:9 1:11*2",
-        "1:9*2 9 .5:11 1:9 2:7 1:4*2",
-        "1:4*2 4 .5:7 1:9 2:7 1:4*2",
-        ".5:4 1:7 .5:9 1:7 .5:4 1:2 2:0 1:0*2",
+        jasmineOpening,
+        jasmineOpening,
+        "4 4 4 .5:2 .5:4 | 5 5 2:4",
+        "2 .5:1 .5:2 4 .5:2 .5:1 | 0 .5:0 .5:1 2:0",
+        "2:r .5:-2 .5:0 .5:-2 .5:0 | 1.5:1 .5:2 4 .5:5 .5:7",
+        "2:4 2:1 | 2 4 .5:1 .5:2 .5:0 .5:1",
+        "2:-2 .5:2 .5:4 .5:5 .5:7 | 4:4",
     ],
-    lh: ["1:-14*2 -7*2", "1:-12*2 -9*2", "1:-10*2 -12*2", "1:-14*4"],
+    lh: [
+        "2:-7 2:-4 | 2:-7 2:-3",
+        "2:-7 2:-4 | 4:-7",
+        "4:-7 | 2:-4 2:-7",
+        "2:-7 2:-3 | 4:-7",
+        "2:-9 2:-7 | 2:-10 2:-4",
+        "4:-10 | 2:-7 2:-10",
+        "2:-9 2:-4 | 4:-7",
+    ],
 };
 
-/* ----- 生日快乐 Happy Birthday ----- */
+/* ----- 生日快乐 — 1893 年 Good Morning to All 的旋律，按生日版弱起移到 C 大调 ----- */
 export const HAPPY_BIRTHDAY = {
-    id: "happy-birthday", title: "生日快乐", subtitle: "Happy Birthday", composer: "传统民谣",
-    difficulty: 1, key: 0, minor: false, bpm: 120,
+    id: "happy-birthday", title: "生日快乐", subtitle: "Happy Birthday", composer: "米尔德里德·希尔",
+    originalComposer: "Mildred J. Hill",
+    referenceUrl: "https://commons.wikimedia.org/wiki/File:GoodMorningToAll_1893_song.jpg",
+    difficulty: 1, bpm: 120, timeSig: 3, pickupBeats: 1,
     rh: [
-        ".75:0 .25:0 1:1 0 3 2*2",
-        ".75:0 .25:0 1:1 0 4 3*2",
-        ".75:0 .25:0 1:7 5 3 2 1",
-        ".75:6b .25:6b 1:5 3 4 3*2",
+        ".5:4 .5:4 | 5 4 7 | 2:6 .5:4 .5:4",
+        "5 4 8 | 2:7 .5:4 .5:4",
+        "11 9 7 | 6 5 .5:10 .5:10",
+        "9 7 8 | 3:7",
     ],
-    lh: ["1:-14*3", "1:-9*3", "1:-12*3", "1:-14*3"],
+    lh: [
+        "1:r | 3:-7 | 3:-3",
+        "3:-3 | 3:-7",
+        "3:-7 | 3:-4",
+        "2:-7 -3 | 3:-7",
+    ],
 };
 
 export const MINUET = MUTOPIA_SCORES.find((score) => score.id === "minuet");
@@ -317,7 +348,7 @@ export const MINUET = MUTOPIA_SCORES.find((score) => score.id === "minuet");
 export const BUILTIN_SCORES = [
     CASTLE_IN_THE_SKY, FUR_ELISE, CANON, TWINKLE,
     ODE_TO_JOY, JASMINE, HAPPY_BIRTHDAY, MINUET,
-    ...MUTOPIA_SCORES.filter((score) => score !== MINUET),
+    ...MUTOPIA_SCORES.filter((score) => score !== MINUET && score !== FUR_ELISE),
 ];
 
 function compileImportedScore({ rh, lh, ...score }) {

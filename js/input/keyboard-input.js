@@ -43,13 +43,12 @@ export class KeyboardInput {
         if (isEditableTarget(event.target)) return;
         const settingsOpen = !$("#modal-settings")?.hidden;
         const detectOpen = !$("#modal-detect")?.hidden;
-        const mobilePromptOpen = !$("#modal-mobile-play")?.hidden;
-        if ((settingsOpen || detectOpen || mobilePromptOpen) && event.code === "Escape") {
+        if ((settingsOpen || detectOpen) && event.code === "Escape") {
             event.preventDefault();
             eventBus.emit("ui:close-modals");
             return;
         }
-        if (settingsOpen || mobilePromptOpen) return;
+        if (settingsOpen) return;
         if (event.repeat) return;
         if (this.pressedKeys.has(event.code)) return;
 

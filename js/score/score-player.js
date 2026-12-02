@@ -266,8 +266,11 @@ export class ScorePlayer {
             const event = events[index];
             if (event.beat >= nextBeat - 0.001) break;
             this._lhCursor += 1;
-            if (event.hand === "lh") {
-                this.#playNote(event, now + Math.max(0, event.beat - beat) / bps, bps, index);
+            if (event.hand !== "lh") continue;
+            const end = event.offBeat ?? event.beat + event.duration;
+            if (end > beat) {
+                const start = Math.max(event.beat, beat);
+                this.#playNote(event, now + (start - beat) / bps, bps, index, end - start);
             }
         }
         this.#flushTeachOffs();
@@ -298,6 +301,7 @@ export class ScorePlayer {
             eventBus.emit("score:guide", { note: hit, on: false });
         }
         if (this._teachWaiting.size === 0) this.#advanceTeach();
+        else this.piano?.ensureNoteVisible?.(this._teachWaiting.values().next().value);
     }
 
     /* ---------- Shared playback ---------- */

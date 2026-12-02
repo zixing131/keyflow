@@ -3,13 +3,12 @@ import { PointerInput } from "./pointer-input.js";
 import { eventBus } from "../utils/events.js";
 
 export class InputManager {
-    constructor({ router, appState, pianoRoot, pianoScroll, piano }) {
+    constructor({ router, appState, pianoRoot, piano }) {
         this.keyboard = new KeyboardInput({ router, appState });
         this.pointer = new PointerInput({
             router,
             appState,
             root: pianoRoot,
-            scroll: pianoScroll,
             piano,
         });
         eventBus.on("app:panic", () => this.clear());

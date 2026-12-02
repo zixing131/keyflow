@@ -14,6 +14,7 @@
   },
   "score": {
     "mode": "Playback mode",
+    "showPiano": "Piano",
     "listen": "Listen",
     "follow": "Play along",
     "teach": "Learn",
@@ -26,7 +27,8 @@
     "search": "Search by title, composer, or opus",
     "noResults": "No matching scores",
     "notes": "{count} notes",
-    "source": "Mutopia score"
+    "source": "Mutopia score",
+    "reference": "Melody reference"
   },
   "midi": {
     "connect": "Connect MIDI",
@@ -168,11 +170,9 @@
     "close": "Close"
   },
   "mobile": {
-    "title": "Play on phone",
-    "hint": "Phone browser detected. Landscape play gives a wider keyboard. You can also stay in portrait.",
-    "landscapePlay": "Landscape play",
-    "stayPortrait": "Stay in portrait",
-    "exitPlay": "Exit landscape"
+    "fullscreenPlay": "Fullscreen play",
+    "rotateHint": "Rotate your device to see more keys.",
+    "exitPlay": "Exit play"
   },
   "mapping": {
     "title": "Computer keyboard mapping",

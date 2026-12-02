@@ -38,6 +38,7 @@ export class ScorePanel {
             const id = event.target.closest("[data-score-id]")?.dataset.scoreId;
             if (id && id !== this.currentId) this.#select(id);
         });
+        $("#score-show-piano").addEventListener("click", () => $("#piano-section").scrollIntoView({ block: "start" }));
         $("#score-search").addEventListener("input", () => this.#renderList());
         $("#score-play").addEventListener("click", () => this.player.play($("#score-mode").value || MODE_PLAY));
         $("#score-pause").addEventListener("click", () => this.player.pause());
@@ -111,12 +112,13 @@ export class ScorePanel {
             i18n.t("score.notes", { count: score.events.length }),
         ].filter(Boolean).join(" · ");
         info.replaceChildren(title, document.createElement("br"), details);
-        if (score.sourceUrl) {
+        const reference = score.sourceUrl || score.referenceUrl;
+        if (reference) {
             const source = document.createElement("a");
-            source.href = score.sourceUrl;
+            source.href = reference;
             source.target = "_blank";
             source.rel = "noopener";
-            source.textContent = i18n.t("score.source");
+            source.textContent = i18n.t(score.sourceUrl ? "score.source" : "score.reference");
             info.append(" · ", source);
         }
     }

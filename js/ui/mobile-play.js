@@ -1,121 +1,86 @@
 import { eventBus } from "../utils/events.js";
 import { $ } from "../utils/helpers.js";
 import { logger } from "../utils/logger.js";
-import { isMobileDevice, isPortrait } from "../utils/device.js";
-
-const PROMPT_KEY = "keyflow.mobilePlayPrompt";
-
-function readPrompt() {
-    try {
-        return sessionStorage.getItem(PROMPT_KEY);
-    } catch {
-        return null;
-    }
-}
-
-function writePrompt(value) {
-    try {
-        sessionStorage.setItem(PROMPT_KEY, value);
-    } catch {
-        /* private mode */
-    }
-}
+import { isMobileDevice } from "../utils/device.js";
 
 export class MobilePlay {
     constructor({ piano }) {
-        this.piano = piano;
-        this.active = false;
-        this.mobile = isMobileDevice();
-        this.modal = $("#modal-mobile-play");
+        this.root = document.documentElement;
         this.playBtn = $("#btn-landscape-play");
         this.exitBtn = $("#btn-exit-play");
-        this.root = document.documentElement;
+        this.mobile = isMobileDevice();
+        this.active = false;
+        this.fullscreen = false;
+        this.scrollTop = 0;
 
-        if (this.mobile) this.root.classList.add("is-mobile");
-        this.#syncChrome();
-        this.#bind();
-        this.#onOrientation();
-
-        if (this.mobile && !readPrompt()) {
-            this.modal.hidden = false;
+        if (this.mobile) {
+            this.root.classList.add("is-mobile");
+            piano.centerOnNextZoom = true;
+            piano.applyZoom();
         }
-    }
-
-    #bind() {
+        this.#syncControls();
         this.playBtn.addEventListener("click", () => this.enter());
         this.exitBtn.addEventListener("click", () => this.exit());
-        $("#btn-choose-landscape").addEventListener("click", () => {
-            writePrompt("landscape");
-            this.modal.hidden = true;
-            this.enter();
-        });
-        $("#btn-choose-portrait").addEventListener("click", () => {
-            writePrompt("portrait");
-            this.modal.hidden = true;
-        });
-        eventBus.on("ui:close-modals", () => {
-            this.modal.hidden = true;
-        });
-        window.addEventListener("orientationchange", () => this.#onOrientation());
-        window.addEventListener("resize", () => this.#onOrientation());
-        window.visualViewport?.addEventListener("resize", () => this.#onOrientation());
-        document.addEventListener("fullscreenchange", () => this.#onOrientation());
-        document.addEventListener("webkitfullscreenchange", () => this.#onOrientation());
+        document.addEventListener("fullscreenchange", () => this.#onFullscreenChange());
+        document.addEventListener("webkitfullscreenchange", () => this.#onFullscreenChange());
     }
 
-    #syncChrome() {
+    #syncControls() {
         this.playBtn.hidden = !this.mobile || this.active;
         this.exitBtn.hidden = !this.active;
     }
 
+    #fullscreenElement() {
+        return document.fullscreenElement || document.webkitFullscreenElement;
+    }
+
+    #onFullscreenChange() {
+        if (!this.active) return;
+        if (this.#fullscreenElement() === this.root) this.fullscreen = true;
+        else if (this.fullscreen) this.exit();
+    }
+
     async enter() {
+        if (this.active) return;
+        this.scrollTop = window.scrollY;
         this.active = true;
         this.root.classList.add("is-play-landscape");
-        this.#syncChrome();
-        this.#onOrientation();
-        const tasks = [];
-        try {
-            const el = document.documentElement;
-            if (el.requestFullscreen) tasks.push(el.requestFullscreen());
-            else el.webkitRequestFullscreen?.();
-        } catch (err) {
-            logger.debug("fullscreen skipped", err);
-        }
-        try {
-            if (screen.orientation?.lock) tasks.push(screen.orientation.lock("landscape"));
-        } catch (err) {
-            logger.debug("orientation lock skipped", err);
-        }
-        if (tasks.length) await Promise.allSettled(tasks);
-        this.#onOrientation();
+        this.#syncControls();
         eventBus.emit("ui:landscape-play", true);
+        try {
+            if (this.root.requestFullscreen) await this.root.requestFullscreen();
+            else await this.root.webkitRequestFullscreen?.();
+
+            this.fullscreen = this.#fullscreenElement() === this.root;
+            if (!this.active) await this.#closeFullscreen();
+            else if (this.fullscreen) await screen.orientation?.lock?.("landscape");
+        } catch (err) {
+            logger.debug("native fullscreen or landscape lock unavailable", err);
+        }
     }
 
     async exit() {
+        if (!this.active) return;
         this.active = false;
-        this.root.classList.remove("is-play-landscape", "is-forced-rotate");
-        this.#syncChrome();
+        this.root.classList.remove("is-play-landscape");
+        this.#syncControls();
+        eventBus.emit("ui:landscape-play", false);
+
         try {
-            screen.orientation?.unlock?.();
-        } catch {
-            /* ignore */
-        }
-        try {
-            if (document.fullscreenElement || document.webkitFullscreenElement) {
-                await (document.exitFullscreen?.() || document.webkitExitFullscreen?.());
-            }
+            if (this.fullscreen) screen.orientation?.unlock?.();
+            await this.#closeFullscreen();
         } catch (err) {
             logger.debug("exit fullscreen skipped", err);
         }
-        this.#onOrientation();
-        eventBus.emit("ui:landscape-play", false);
+        this.fullscreen = false;
+        requestAnimationFrame(() => {
+            if (!this.active) window.scrollTo(0, this.scrollTop);
+        });
     }
 
-    #onOrientation() {
-        const portrait = isPortrait();
-        this.root.dataset.orientation = portrait ? "portrait" : "landscape";
-        if (this.active && portrait) this.root.classList.add("is-forced-rotate");
-        else this.root.classList.remove("is-forced-rotate");
-        requestAnimationFrame(() => this.piano?.applyZoom());
+    async #closeFullscreen() {
+        if (this.#fullscreenElement() !== this.root) return;
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else await document.webkitExitFullscreen?.();
     }
 }

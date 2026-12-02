@@ -85,12 +85,12 @@ export function runKeyFlowTests(assert) {
         clientWidth: 200,
         getBoundingClientRect: () => ({ left: 10, top: 0, width: 200, height: 40 }),
     };
-    assert.equal(pointerLocalX(wide, 110, 20), 100, "pointerLocalX uses clientX when wide");
+    assert.equal(pointerLocalX(wide, 110), 100, "pointerLocalX uses clientX when wide");
     const tall = {
-        clientWidth: 800,
-        getBoundingClientRect: () => ({ left: 0, top: 20, width: 40, height: 800 }),
+        clientWidth: 40,
+        getBoundingClientRect: () => ({ left: 5, top: 20, width: 40, height: 800 }),
     };
-    assert.equal(pointerLocalX(tall, 10, 420), 400, "pointerLocalX uses clientY when rotated");
+    assert.equal(pointerLocalX(tall, 25), 20, "Tall portrait keyboard still pans along X");
 
     const keyGain = pianoVelocityGain(100);
     const midiSoft = pianoVelocityGain(64);
@@ -113,7 +113,7 @@ export function runKeyFlowTests(assert) {
 
     const catalog = getBuiltinScores();
     const imported = catalog.filter((score) => score.sourceUrl);
-    assert.ok(imported.length >= 37, "Catalog includes at least 37 sourced editions");
+    assert.ok(imported.length >= 38, "Catalog includes at least 38 sourced editions");
     assert.equal(new Set(catalog.map((score) => score.id)).size, catalog.length, "Every score has a unique id");
     assert.equal(new Set(imported.map((score) => score.sourceUrl)).size, imported.length, "Each edition has a unique source");
     assert.ok(imported.every((score) => score.events.some((e) => e.hand === "rh")
@@ -127,9 +127,60 @@ export function runKeyFlowTests(assert) {
     assert.equal(minuet.events.filter((e) => e.hand === "rh").slice(0, 6).map((e) => e.note).join(","),
         "74,67,69,71,72,74", "Petzold's Minuet uses the original G major opening");
 
+    testProofreadScores(assert);
     testNoteRouting(assert);
     testVoiceReuse(assert);
     testScoreTransport(assert);
+}
+
+function testProofreadScores(assert) {
+    const notes = (score, hand) => score.events.filter((event) => event.hand === hand);
+    const pitches = (events) => events.map((event) => event.note).join(",");
+    const endsAt = (events) => Math.max(...events.map((event) => event.beat + event.duration));
+
+    const castle = getScoreById("castle-in-the-sky");
+    assert.equal(castle.beats, 193, "Castle has a one-beat pickup and 48 full measures");
+    assert.equal(endsAt(notes(castle, "rh")), endsAt(notes(castle, "lh")), "Castle's corrected hand timelines end together");
+
+    const elise = getScoreById("fur-elise");
+    assert.equal(notes(elise, "rh").length, 517, "Für Elise includes the full right staff");
+    assert.equal(notes(elise, "lh").length, 388, "Für Elise includes the full left staff");
+    assert.equal(pitches(notes(elise, "rh").slice(0, 9)), "76,75,76,75,76,71,74,72,69",
+        "Für Elise has the correct opening motif");
+    assert.equal(notes(elise, "rh").slice(0, 5).map((event) => event.duration).join(","),
+        "0.25,0.25,0.25,0.25,0.25", "Für Elise starts with equal sixteenth notes");
+
+    const canon = getScoreById("canon");
+    assert.equal(pitches(notes(canon, "lh").slice(0, 8)), "48,43,45,40,41,36,41,43",
+        "Canon uses the original ground bass transposed to C");
+    assert.equal(notes(canon, "rh")[0].beat, 8, "Canon starts with two bass-only measures");
+    assert.equal(pitches(notes(canon, "rh").slice(0, 8)), "76,74,72,71,69,67,69,71",
+        "Canon's descending melody is transposed to C");
+
+    const ode = getScoreById("ode-to-joy");
+    assert.equal(ode.beats, 64, "Ode to Joy completes the 16-measure theme");
+    assert.equal(pitches(notes(ode, "rh").slice(0, 15)), "64,64,65,67,67,65,64,62,60,60,62,64,64,62,62",
+        "Ode to Joy's first phrase matches the soprano part");
+    assert.equal(notes(ode, "rh").slice(12, 15).map((event) => event.duration).join(","),
+        "1.5,0.5,2", "Ode to Joy keeps the dotted cadence");
+
+    const jasmine = getScoreById("jasmine");
+    assert.equal(jasmine.beats, 56, "Jasmine Flower keeps all 14 measures");
+    assert.equal(pitches(notes(jasmine, "rh").slice(0, 11)), "64,64,67,69,72,72,69,67,67,69,67",
+        "Jasmine Flower matches the Jiangsu melody");
+
+    const birthday = getScoreById("happy-birthday");
+    assert.equal(birthday.beats, 25, "Happy Birthday has a pickup and eight bars of 3/4");
+    assert.equal(pitches(notes(birthday, "rh")), "67,67,69,67,72,71,67,67,69,67,74,72,67,67,79,76,72,71,69,77,77,76,72,74,72",
+        "Happy Birthday keeps the familiar melody in C major");
+
+    let rejected = false;
+    try {
+        compileScore({ id: "broken-score", timeSig: 4, rh: ["0 1 2"], lh: ["4:0"] });
+    } catch (error) {
+        rejected = error instanceof RangeError;
+    }
+    assert.ok(rejected, "Manual score parser rejects an incomplete measure");
 }
 
 function testNoteRouting(assert) {
@@ -239,6 +290,19 @@ function testScoreTransport(assert) {
         player.pause();
         player.play(MODE_TEACH);
         assert.equal(progress.progress, step, "Teaching resumes at the same step");
+
+        player.load({
+            ...score,
+            events: [
+                { beat: 0, duration: 1, note: 48, hand: "lh" },
+                { beat: 1, duration: 2, note: 50, hand: "lh" },
+                { beat: 2, duration: 1, note: 60, hand: "rh" },
+            ],
+        });
+        events.length = 0;
+        player.play(MODE_TEACH);
+        eventBus.emit("midi:performance", { type: EVENT_TYPES.NOTE_ON, sourceId: "keyboard", note: 60, velocity: 80 });
+        assert.equal(played(), "50", "Teaching resumes only the notes still sounding after a left-hand introduction");
     } finally {
         player.destroy();
         unsubscribe();

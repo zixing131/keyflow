@@ -164,6 +164,16 @@
 }
 
 /* ---- Score panel ---- */
+.score-controls {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+#score-show-piano {
+  display: none;
+}
+
 .score-info {
   font-size: 13px;
   line-height: 1.4;

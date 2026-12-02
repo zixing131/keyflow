@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#0c0e12">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -41,8 +41,8 @@
           <option value="light" data-i18n="settings.themeLight">Light</option>
           <option value="dark" data-i18n="settings.themeDark">Dark</option>
         </select>
-        <button type="button" id="btn-landscape-play" class="btn btn-play" hidden data-i18n="mobile.landscapePlay">横屏弹奏</button>
-        <button type="button" id="btn-exit-play" class="btn" hidden data-i18n="mobile.exitPlay">退出横屏</button>
+        <button type="button" id="btn-landscape-play" class="btn btn-play" hidden data-i18n="mobile.fullscreenPlay">全屏弹奏</button>
+        <button type="button" id="btn-exit-play" class="btn" hidden data-i18n="mobile.exitPlay">退出弹奏</button>
         <button type="button" id="btn-open-settings" class="btn" data-i18n="nav.settings">Settings</button>
         <button type="button" id="btn-panic" class="btn btn-panic" data-i18n="actions.panic">PANIC</button>
       </div>
@@ -55,15 +55,15 @@
     </div>
 
     <section class="toolbar">
-      <label class="field">
+      <label class="field toolbar-connect">
         <span data-i18n="midi.input">MIDI Input</span>
         <select id="select-midi-input" class="select"></select>
       </label>
-      <label class="field">
+      <label class="field toolbar-connect">
         <span data-i18n="midi.output">MIDI Output</span>
         <select id="select-midi-output" class="select"></select>
       </label>
-      <label class="field">
+      <label class="field toolbar-connect">
         <span data-i18n="midi.inputChannel">Input channel</span>
         <select id="toolbar-channel" class="select" data-channels="omni" data-setting-sync="midi.channel"></select>
       </label>
@@ -103,7 +103,8 @@
       </label>
     </section>
 
-    <section class="piano-section">
+    <p id="rotate-hint" class="hint" data-i18n="mobile.rotateHint">旋转设备可显示更多琴键</p>
+    <section id="piano-section" class="piano-section">
       <div class="piano-meta-row">
         <div id="piano-meta" class="piano-meta"></div>
         <div class="pedals">
@@ -292,25 +293,28 @@
         </div>
 
         <div class="panel" data-workspace-panel="scores" id="score-panel" hidden>
-          <div class="panel-toolbar">
-            <select id="score-mode" class="select" data-i18n-aria="score.mode">
-              <option value="play" data-i18n="score.listen">Listen</option>
-              <option value="follow" data-i18n="score.follow">Play Along</option>
-              <option value="teach" data-i18n="score.teach">Learn</option>
-            </select>
-            <div class="panel-actions">
-              <button type="button" id="score-prev" class="btn btn-small" data-i18n-aria="score.previous">‹</button>
-              <button type="button" id="score-play" class="btn btn-small" data-i18n="score.play">▶ Play</button>
-              <button type="button" id="score-pause" class="btn btn-small" data-i18n="score.pause">⏸ Pause</button>
-              <button type="button" id="score-stop" class="btn btn-small" data-i18n="score.stop">⏹ Stop</button>
-              <button type="button" id="score-next" class="btn btn-small" data-i18n-aria="score.next">›</button>
+          <div class="score-controls">
+            <div class="panel-toolbar">
+              <select id="score-mode" class="select" data-i18n-aria="score.mode">
+                <option value="play" data-i18n="score.listen">Listen</option>
+                <option value="follow" data-i18n="score.follow">Play Along</option>
+                <option value="teach" data-i18n="score.teach">Learn</option>
+              </select>
+              <div class="panel-actions">
+                <button type="button" id="score-prev" class="btn btn-small" data-i18n-aria="score.previous">‹</button>
+                <button type="button" id="score-play" class="btn btn-small" data-i18n="score.play">▶ Play</button>
+                <button type="button" id="score-pause" class="btn btn-small" data-i18n="score.pause">⏸ Pause</button>
+                <button type="button" id="score-stop" class="btn btn-small" data-i18n="score.stop">⏹ Stop</button>
+                <button type="button" id="score-next" class="btn btn-small" data-i18n-aria="score.next">›</button>
+                <button type="button" id="score-show-piano" class="btn btn-small" data-i18n="score.showPiano">Piano</button>
+              </div>
             </div>
+            <div id="score-info" class="score-info"></div>
+            <div id="score-progress" class="score-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria="score.progress">
+              <div id="score-progress-bar" class="score-progress-bar" style="width:0%"></div>
+            </div>
+            <input id="score-search" type="search" data-i18n-aria="score.search" data-i18n-placeholder="score.search" placeholder="Search scores">
           </div>
-          <div id="score-info" class="score-info"></div>
-          <div id="score-progress" class="score-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria="score.progress">
-            <div id="score-progress-bar" class="score-progress-bar" style="width:0%"></div>
-          </div>
-          <input id="score-search" type="search" data-i18n-aria="score.search" data-i18n-placeholder="score.search" placeholder="Search scores">
           <p id="score-search-empty" data-i18n="score.noResults" hidden>No matching scores</p>
           <div id="score-list" class="score-list"></div>
         </div>
@@ -456,17 +460,6 @@
           <label class="field checkbox"><input id="setting-debug" type="checkbox"> <span data-i18n="settings.debugLogging">Debug logging</span></label>
           <button type="button" id="btn-reset-settings" class="btn" data-i18n="settings.resetLocal">Reset defaults</button>
         </div>
-      </div>
-    </div>
-  </div>
-
-  <div id="modal-mobile-play" class="modal" hidden>
-    <div class="modal-card">
-      <h2 data-i18n="mobile.title">手机弹奏</h2>
-      <p data-i18n="mobile.hint">横屏弹奏键面更宽，更适合演奏。也可以继续使用竖屏。</p>
-      <div class="row-actions">
-        <button type="button" id="btn-choose-landscape" class="btn" data-i18n="mobile.landscapePlay">横屏弹奏</button>
-        <button type="button" id="btn-choose-portrait" class="btn btn-ghost" data-i18n="mobile.stayPortrait">继续竖屏</button>
       </div>
     </div>
   </div>

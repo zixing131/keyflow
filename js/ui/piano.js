@@ -7,7 +7,7 @@ import { i18n } from "../i18n/i18n.js";
 import { EVENT_TYPES } from "../midi/midi-utils.js";
 
 const PLAY_VISIBLE_WHITES = 14;
-const PLAY_MIN_WHITE_PX = 46;
+const MOBILE_PLAY_MIN_WHITE_PX = 36;
 
 export class PianoView {
     #navPointer = null;
@@ -116,11 +116,12 @@ export class PianoView {
         if (!this.layout) return;
         const zoom = this.appState.settings.ui.zoom;
         const whiteCount = Math.max(1, this.layout.whiteCount);
-        const play = document.documentElement.classList.contains("is-play-landscape");
-        if (play && zoom === "fit") {
+        const mobile = document.documentElement.classList.contains("is-mobile")
+            || matchMedia("(max-width: 760px), (pointer: coarse)").matches;
+        if (mobile && zoom === "fit") {
             const port = Math.max(1, this.scroll.clientWidth);
-            const keyW = Math.max(PLAY_MIN_WHITE_PX, port / PLAY_VISIBLE_WHITES);
-            this.band.style.width = `${Math.max(port, whiteCount * keyW)}px`;
+            const keyWidth = Math.max(MOBILE_PLAY_MIN_WHITE_PX, port / PLAY_VISIBLE_WHITES);
+            this.band.style.width = `${Math.max(port, whiteCount * keyWidth)}px`;
         } else if (zoom === "fit") {
             this.band.style.width = "100%";
         } else {
@@ -179,7 +180,7 @@ export class PianoView {
         if (on) this.guides.add(note);
         else this.guides.delete(note);
         this.keys.get(note)?.classList.toggle("is-guide", Boolean(on));
-        if (on && this.appState.settings.ui.autoFollow) this.#follow(note);
+        if (on && this.appState.settings.ui.autoFollow) this.ensureNoteVisible(note);
     }
 
     #labelPan() {
@@ -238,7 +239,7 @@ export class PianoView {
         } catch {
             /* optional */
         }
-        const x = pointerLocalX(this.nav, event.clientX, event.clientY);
+        const x = pointerLocalX(this.nav, event.clientX);
         const total = Math.max(1, this.scroll.scrollWidth);
         const port = this.scroll.clientWidth;
         const navW = Math.max(1, this.nav.clientWidth);
@@ -258,20 +259,20 @@ export class PianoView {
         } catch {
             /* optional */
         }
-        this.#gripLast = pointerLocalX(this.scroll, event.clientX, event.clientY);
+        this.#gripLast = pointerLocalX(this.scroll, event.clientX);
         this.grip.classList.add("is-dragging");
     }
 
     #onPanMove(event) {
         if (this.#navPointer === event.pointerId) {
-            const x = pointerLocalX(this.nav, event.clientX, event.clientY);
+            const x = pointerLocalX(this.nav, event.clientX);
             const dx = x - this.#navLast;
             this.#navLast = x;
             const total = this.scroll.scrollWidth;
             const navW = Math.max(1, this.nav.clientWidth);
             this.scroll.scrollLeft += (dx / navW) * total;
         } else if (this.#gripPointer === event.pointerId) {
-            const x = pointerLocalX(this.scroll, event.clientX, event.clientY);
+            const x = pointerLocalX(this.scroll, event.clientX);
             this.panBy(x - this.#gripLast);
             this.#gripLast = x;
         }
@@ -299,7 +300,7 @@ export class PianoView {
         if (event.type === EVENT_TYPES.NOTE_ON) {
             this.#addSource(note, token(event));
             const follow = this.appState.settings.ui.autoFollow;
-            if (follow && (event.sourceId !== SOURCE_SCORE || event.hand !== "lh")) this.#follow(note);
+            if (follow && (event.sourceId !== SOURCE_SCORE || event.hand !== "lh")) this.ensureNoteVisible(note);
         } else if (event.type === EVENT_TYPES.NOTE_OFF) {
             this.#removeSource(note, token(event));
         }
@@ -326,7 +327,7 @@ export class PianoView {
         for (const note of this.guides) this.keys.get(note)?.classList.add("is-guide");
     }
 
-    #follow(note) {
+    ensureNoteVisible(note) {
         const el = this.keys.get(note);
         if (!el || !this.scroll) return;
         const viewLeft = this.scroll.scrollLeft;

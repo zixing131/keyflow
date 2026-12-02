@@ -1,14 +1,15 @@
 import { SOURCE_POINTER } from "../config.js";
-import { clamp, clampVelocity, pointerLocalX } from "../utils/helpers.js";
+import { clamp, clampVelocity } from "../utils/helpers.js";
 import { encodeNoteOff, encodeNoteOn } from "../midi/midi-utils.js";
 import { parseMidiMessage } from "../midi/midi-parser.js";
 
+const PAN_THRESHOLD = 8;
+
 export class PointerInput {
-    constructor({ router, appState, root, scroll, piano }) {
+    constructor({ router, appState, root, piano }) {
         this.router = router;
         this.appState = appState;
         this.root = root;
-        this.scroll = scroll;
         this.piano = piano;
         this.pointers = new Map();
         this.panning = false;
@@ -38,7 +39,7 @@ export class PointerInput {
 
     onDown(event) {
         const key = event.target.closest(".key");
-        if (!key) return;
+        if (!key || (event.pointerType === "mouse" && event.button !== 0)) return;
         event.preventDefault();
         try {
             key.setPointerCapture(event.pointerId);
@@ -48,17 +49,15 @@ export class PointerInput {
         this.pointers.set(event.pointerId, {
             note: null,
             velocity: 0,
+            type: event.pointerType,
             x: event.clientX,
             y: event.clientY,
         });
-        if (this.pointers.size >= 2 && this.piano?.canPan()) {
-            this.#beginPan();
-            return;
-        }
         if (this.panning) {
-            this.#updatePan();
+            this.#updatePan(true);
             return;
         }
+        this.#resetPanOrigin();
         const note = Number(key.dataset.note);
         this.#press(event.pointerId, note, this.#velocity(event, key));
     }
@@ -68,8 +67,8 @@ export class PointerInput {
         if (!rec) return;
         rec.x = event.clientX;
         rec.y = event.clientY;
-        if (this.panning || this.pointers.size >= 2) {
-            if (!this.panning && this.piano?.canPan()) this.#beginPan();
+        if (!this.panning && this.#wantsPan()) this.#beginPan();
+        if (this.panning) {
             this.#updatePan();
             return;
         }
@@ -88,15 +87,33 @@ export class PointerInput {
         this.#release(event.pointerId);
         if (this.pointers.size === 0) this.panning = false;
         else if (this.panning) this.#updatePan(true);
+        else this.#resetPanOrigin();
+    }
+
+    #resetPanOrigin() {
+        for (const pointer of this.pointers.values()) {
+            pointer.startX = pointer.x;
+            pointer.startY = pointer.y;
+        }
+        this.panLast = this.#centroidX();
+    }
+
+    #wantsPan() {
+        if (this.pointers.size !== 2 || !this.piano?.canPan()) return false;
+        const [first, second] = this.pointers.values();
+        if (first.type !== "touch" || second.type !== "touch") return false;
+
+        // Independent touches play chords. Two fingers moving together scroll.
+        const firstX = first.x - first.startX;
+        const secondX = second.x - second.startX;
+        return firstX * secondX > 0
+            && Math.abs(firstX) >= Math.max(PAN_THRESHOLD, Math.abs(first.y - first.startY))
+            && Math.abs(secondX) >= Math.max(PAN_THRESHOLD, Math.abs(second.y - second.startY));
     }
 
     #beginPan() {
-        for (const id of [...this.pointers.keys()]) {
-            const rec = this.pointers.get(id);
-            if (rec?.note != null) this.#releaseNote(id);
-        }
+        for (const id of this.pointers.keys()) this.#releaseNote(id);
         this.panning = true;
-        this.panLast = this.#centroidX();
     }
 
     #updatePan(resetOnly = false) {
@@ -106,12 +123,9 @@ export class PointerInput {
     }
 
     #centroidX() {
-        if (!this.scroll || !this.pointers.size) return 0;
         let sum = 0;
-        for (const rec of this.pointers.values()) {
-            sum += pointerLocalX(this.scroll, rec.x, rec.y);
-        }
-        return sum / this.pointers.size;
+        for (const { x } of this.pointers.values()) sum += x;
+        return this.pointers.size ? sum / this.pointers.size : 0;
     }
 
     #press(pointerId, note, velocity) {
@@ -155,9 +169,7 @@ export class PointerInput {
         const fallback = clamp(this.appState.settings.ui.computerVelocity, 1, 127);
         if (event.pointerType === "mouse") return fallback;
         const rect = keyEl.getBoundingClientRect();
-        const rotated = document.documentElement.classList.contains("is-forced-rotate");
-        const depth = rotated ? rect.right - event.clientX : event.clientY - rect.top;
-        const t = clamp(depth / Math.max(1, rotated ? rect.width : rect.height), 0, 1);
+        const t = clamp((event.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
         return clampVelocity(fallback * (0.72 + t * 0.28)) || fallback;
     }
 }

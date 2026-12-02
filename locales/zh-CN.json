@@ -14,6 +14,7 @@
   },
   "score": {
     "mode": "播放模式",
+    "showPiano": "回到琴键",
     "listen": "欣赏模式",
     "follow": "跟弹模式",
     "teach": "教学模式",
@@ -26,7 +27,8 @@
     "search": "搜索曲名、作曲家或作品编号",
     "noResults": "没有匹配的琴谱",
     "notes": "{count} 个音符",
-    "source": "Mutopia 原谱"
+    "source": "Mutopia 原谱",
+    "reference": "旋律参考谱"
   },
   "midi": {
     "connect": "连接 MIDI",
@@ -168,11 +170,9 @@
     "close": "关闭"
   },
   "mobile": {
-    "title": "手机弹奏",
-    "hint": "检测到手机浏览器。横屏弹奏键面更宽，更适合演奏；也可以继续使用竖屏。",
-    "landscapePlay": "横屏弹奏",
-    "stayPortrait": "继续竖屏",
-    "exitPlay": "退出横屏"
+    "fullscreenPlay": "全屏弹奏",
+    "rotateHint": "旋转设备可显示更多琴键",
+    "exitPlay": "退出弹奏"
   },
   "mapping": {
     "title": "电脑键盘映射",

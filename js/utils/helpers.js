@@ -141,12 +141,9 @@ export function unique(list) {
     return [...new Set(list)];
 }
 
-/** Map a pointer into an element's local X, including CSS-rotated mobile play. */
-export function pointerLocalX(el, clientX, clientY) {
+/** Map viewport X to the element's local horizontal coordinate. */
+export function pointerLocalX(el, clientX) {
     if (!el) return 0;
-    const r = el.getBoundingClientRect();
-    if (r.height > r.width) {
-        return ((clientY - r.top) / Math.max(1, r.height)) * el.clientWidth;
-    }
-    return ((clientX - r.left) / Math.max(1, r.width)) * el.clientWidth;
+    const rect = el.getBoundingClientRect();
+    return ((clientX - rect.left) / Math.max(1, rect.width)) * el.clientWidth;
 }

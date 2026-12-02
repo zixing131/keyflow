@@ -7,25 +7,14 @@
   .topbar { height: auto; min-height: 48px; flex-wrap: wrap; padding: 8px 12px; }
   .topbar-actions { width: 100%; flex-wrap: wrap; }
   :root { --piano-h: 142px; }
-  .toolbar { flex-wrap: wrap; }
 }
 
-@media (max-width: 640px) {
-  .midi-status { display: none; }
-  .btn-panic { margin-left: auto; }
-}
-
-html,
-body {
-  height: 100%;
-  height: 100dvh;
-  overscroll-behavior: none;
+html {
   -webkit-text-size-adjust: 100%;
 }
 
 .app {
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -33,7 +22,8 @@ body {
   padding-top: env(safe-area-inset-top);
 }
 
-.btn {
+.btn,
+.tab {
   touch-action: manipulation;
 }
 
@@ -42,92 +32,249 @@ body {
   background: color-mix(in srgb, var(--accent) 16%, var(--bg-elev-2));
 }
 
-html.is-mobile .brand p,
-html.is-mobile #select-language,
-html.is-mobile #select-theme {
-  display: none;
-}
+@media (max-width: 760px), (pointer: coarse) {
+  html:not(.is-play-landscape),
+  html:not(.is-play-landscape) body {
+    height: auto;
+    min-height: 100%;
+    overscroll-behavior-y: auto;
+  }
 
-html.is-mobile select,
-html.is-mobile input:not([type="range"]):not([type="checkbox"]) {
-  font-size: 16px;
-}
+  html:not(.is-play-landscape) {
+    overflow: hidden auto;
+  }
 
-html.is-mobile .topbar {
-  height: auto;
-  min-height: 48px;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 12px;
-  padding-top: max(8px, env(safe-area-inset-top));
-}
+  html:not(.is-play-landscape) body {
+    overflow: visible;
+  }
 
-html.is-mobile .topbar-actions {
-  width: 100%;
-  flex-wrap: wrap;
-}
+  html:not(.is-play-landscape) .app {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
+  }
 
-html.is-mobile .toolbar {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
-  -webkit-overflow-scrolling: touch;
-  padding-bottom: 8px;
-}
+  html:has(.modal:not([hidden])) {
+    overflow: hidden;
+  }
 
-html.is-mobile .toolbar .field {
-  flex: 0 0 auto;
-}
+  html:not(.is-play-landscape) {
+    --piano-h: 176px;
+  }
 
-html.is-mobile:not(.is-play-landscape) {
-  --piano-h: 168px;
-}
-
-html.is-mobile .workspace {
-  min-height: 0;
-}
-
-html.is-mobile .modal {
-  display: grid;
-  place-items: center;
-  place-content: center;
-  padding:
-    max(12px, env(safe-area-inset-top))
-    max(12px, env(safe-area-inset-right))
-    max(12px, env(safe-area-inset-bottom))
-    max(12px, env(safe-area-inset-left));
-  box-sizing: border-box;
-}
-
-html.is-mobile .modal-card,
-html.is-mobile .modal-card-wide {
-  margin: 0;
-  max-width: 100%;
-  max-height: 100%;
-}
-
-html.is-mobile .modal-card {
-  width: min(420px, 100%);
-}
-
-html.is-mobile .modal-card-wide {
-  width: 100%;
-  height: min(620px, 100%);
-}
-
-@media (orientation: landscape) and (max-height: 520px) {
-  html.is-mobile:not(.is-play-landscape) .workspace {
+  .brand p,
+  #select-language,
+  #select-theme,
+  .midi-status,
+  .midi-unavailable #btn-connect-midi,
+  .midi-unavailable .toolbar-connect {
     display: none;
   }
 
-  html.is-mobile:not(.is-play-landscape) {
-    --piano-h: min(52dvh, 220px);
+  select,
+  input:not([type="range"]):not([type="checkbox"]) {
+    font-size: 16px;
   }
 
-  html.is-mobile .topbar {
-    min-height: 40px;
-    padding: 4px 10px;
-    padding-top: max(4px, env(safe-area-inset-top));
+  .btn,
+  .tab,
+  input:not([type="range"]):not([type="checkbox"]),
+  select {
+    min-height: 44px;
+  }
+
+  .field {
+    min-width: 0;
+  }
+
+  .field select {
+    max-width: 100%;
+    text-overflow: ellipsis;
+  }
+
+  .topbar {
+    height: auto;
+    min-height: 48px;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+  }
+
+  .topbar-actions {
+    flex: 1 1 auto;
+    width: auto;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  html:not(.is-play-landscape) .toolbar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+    gap: 8px;
+    align-items: end;
+    overflow: visible;
+    padding: 8px 12px;
+  }
+
+  .toolbar .field.grow {
+    min-width: 0;
+  }
+
+  .toolbar input[type="range"] {
+    width: 100%;
+    margin-inline: 0;
+  }
+
+  .toolbar .field.checkbox {
+    height: 44px;
+    white-space: normal;
+  }
+
+  .toolbar .cluster {
+    grid-column: span 2;
+    min-height: 44px;
+    height: auto;
+    flex-wrap: wrap;
+  }
+
+  .toolbar .cluster .btn {
+    min-width: 40px;
+  }
+
+  .piano-section {
+    padding-inline: 12px;
+  }
+
+  .piano-meta-row,
+  .pedals {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  html:not(.is-play-landscape) :is(.piano, .piano-scroll, .piano-nav, .piano-grip) {
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .workspace,
+  .workspace-body,
+  .panel,
+  .score-list,
+  .sim-grid {
+    flex: 0 0 auto;
+    min-width: 0;
+    overflow: visible;
+  }
+
+  .workspace-tabs,
+  .settings-tabs {
+    overscroll-behavior-x: contain;
+  }
+
+  .workspace-tabs {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .panel {
+    padding-inline: 12px;
+  }
+
+  .panel-actions {
+    flex-wrap: wrap;
+  }
+
+  .monitor-log {
+    flex: 0 0 auto;
+    min-height: 130px;
+    max-height: 55dvh;
+  }
+
+  .table-wrap {
+    flex: 0 0 auto;
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+
+  .sim-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  }
+
+  .score-controls {
+    position: sticky;
+    top: env(safe-area-inset-top);
+    z-index: 4;
+    background: var(--bg-elev);
+    margin-inline: -12px;
+    padding: 8px 12px 0;
+  }
+
+  .score-list {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  }
+
+  .score-card {
+    min-height: 64px;
+    touch-action: manipulation;
+  }
+
+  #score-show-piano {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .modal {
+    grid-template-rows: minmax(0, 1fr);
+    padding:
+      max(12px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
+
+  .modal-card {
+    width: min(420px, 100%);
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .modal-card-wide {
+    width: min(860px, 100%);
+    height: min(620px, 100%);
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .modal-body {
+    overscroll-behavior: contain;
+  }
+
+  .settings-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 188px), 1fr));
+  }
+
+  .toasts {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-width: calc(100% - 24px);
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .topbar-actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+
+  .topbar-actions .btn-panic {
+    margin-left: auto;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+  html:not(.is-play-landscape) {
+    --piano-h: min(44dvh, 210px);
   }
 }
 
@@ -137,20 +284,19 @@ html.is-play-landscape #select-language,
 html.is-play-landscape #select-theme,
 html.is-play-landscape #btn-connect-midi,
 html.is-play-landscape #btn-open-settings,
-html.is-play-landscape .midi-status {
+html.is-play-landscape .midi-status,
+html.is-play-landscape .toolbar-connect {
   display: none;
 }
 
 html.is-play-landscape .topbar {
-  height: auto;
-  min-height: 40px;
   flex-wrap: nowrap;
-  padding: 6px 10px;
-  padding-top: max(6px, env(safe-area-inset-top));
+  padding: max(4px, env(safe-area-inset-top)) 10px 4px;
 }
 
 html.is-play-landscape .topbar-actions {
   width: auto;
+  flex-basis: auto;
   flex-wrap: nowrap;
 }
 
@@ -158,6 +304,10 @@ html.is-play-landscape .toolbar {
   flex-wrap: nowrap;
   overflow-x: auto;
   padding: 6px 10px;
+}
+
+html.is-play-landscape .toolbar .field {
+  flex: 0 0 auto;
 }
 
 html.is-play-landscape .piano-section {
@@ -175,14 +325,11 @@ html.is-play-landscape .piano-nav {
 html.is-play-landscape .piano-scroll {
   flex: 1;
   min-height: 0;
+  touch-action: none;
 }
 
 html.is-play-landscape .piano-band {
   height: 100%;
-}
-
-html.is-play-landscape .piano-grip {
-  flex-basis: 32px;
 }
 
 html.is-play-landscape .piano {
@@ -191,42 +338,9 @@ html.is-play-landscape .piano {
   height: auto;
 }
 
-html.is-forced-rotate,
-html.is-forced-rotate body {
-  overflow: hidden;
-}
-
-html.is-forced-rotate body {
-  position: fixed;
-  top: 0;
-  left: 100vw;
-  width: 100dvh;
-  height: 100dvw;
-  margin: 0;
-  transform: rotate(90deg);
-  transform-origin: top left;
-}
-
-html.is-forced-rotate .app {
-  height: 100%;
-  padding-left: env(safe-area-inset-top);
-  padding-right: env(safe-area-inset-bottom);
-  padding-bottom: env(safe-area-inset-left);
-}
-
-html.is-forced-rotate .topbar {
-  padding-top: env(safe-area-inset-right);
-}
-
-html.is-mobile #modal-mobile-play .row-actions {
-  flex-direction: column;
-}
-
-html.is-mobile #modal-mobile-play .row-actions .btn {
-  width: 100%;
-  min-height: 44px;
-}
-
-html.is-mobile .btn {
-  min-height: 36px;
+@media (orientation: portrait) {
+  html.is-play-landscape #rotate-hint {
+    display: block;
+    margin: 4px 10px;
+  }
 }
