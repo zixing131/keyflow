@@ -1,6 +1,6 @@
 import { SOURCE_SCORE, WHITE_KEY_WIDTH_PX } from "../config.js";
 import { eventBus } from "../utils/events.js";
-import { clamp, pointerLocalX } from "../utils/helpers.js";
+import { clamp, clampMidi, pointerLocalX } from "../utils/helpers.js";
 import { midiNoteToName } from "../utils/notes.js";
 import { buildKeyboardLayout, computeDisplayRange } from "../utils/keyboard-layout.js";
 import { i18n } from "../i18n/i18n.js";
@@ -9,11 +9,36 @@ import { EVENT_TYPES } from "../midi/midi-utils.js";
 const PLAY_VISIBLE_WHITES = 14;
 const MOBILE_PLAY_MIN_WHITE_PX = 36;
 
+const KEY_CODE_SYMBOLS = {
+    Semicolon: ";",
+    Quote: "'",
+    Comma: ",",
+    Period: ".",
+    Slash: "/",
+    BracketLeft: "[",
+    BracketRight: "]",
+    Backslash: "\\",
+    Minus: "-",
+    Equal: "=",
+    Backquote: "`",
+    Space: "␣",
+};
+
+function formatKeyCode(code) {
+    if (!code) return "";
+    if (KEY_CODE_SYMBOLS[code]) return KEY_CODE_SYMBOLS[code];
+    if (code.startsWith("Key")) return code.slice(3);
+    if (code.startsWith("Digit")) return code.slice(5);
+    if (code.startsWith("Numpad")) return code.slice(6);
+    return code.length <= 3 ? code : "";
+}
+
 export class PianoView {
     #navPointer = null;
     #gripPointer = null;
     #navLast = 0;
     #gripLast = 0;
+    #wrongTimers = new Map();
 
     constructor({ appState, root, scroll, meta, band, grip, nav, navKeys, navWindow }) {
         this.appState = appState;
@@ -34,21 +59,40 @@ export class PianoView {
 
         eventBus.on("midi:performance", (ev) => this.#onEvent(ev));
         eventBus.on("score:guide", (ev) => this.#onGuide(ev));
+        eventBus.on("score:wrong", (ev) => this.#onWrong(ev));
         eventBus.on("app:panic", () => this.clearActive());
         eventBus.on("ui:landscape-play", (on) => {
             this.centerOnNextZoom = Boolean(on);
             this.applyZoom();
         });
-        eventBus.on("settings:change", ({ path }) => {
+        eventBus.on("settings:change", ({ path, value }) => {
+            if (path === "ui") {
+                const keys = value && typeof value === "object" ? Object.keys(value) : [];
+                if (keys.some((k) => ["minNote", "maxNote", "displayMode", "customDisplayMin", "customDisplayMax", "presetId"].includes(k))) {
+                    this.render();
+                } else {
+                    if (keys.includes("zoom")) this.applyZoom();
+                    if (keys.some((k) => ["keyLabels", "baseNote", "transpose"].includes(k))) this.updateKeyLabels();
+                }
+                return;
+            }
             if (
                 path.startsWith("ui.minNote") ||
                 path.startsWith("ui.maxNote") ||
                 path.startsWith("ui.displayMode") ||
                 path.startsWith("ui.customDisplay") ||
-                path.startsWith("ui.zoom") ||
                 path === "ui.presetId"
             ) {
                 this.render();
+            } else if (path === "ui.zoom") {
+                this.applyZoom();
+            } else if (
+                path === "ui.keyLabels" ||
+                path === "ui.baseNote" ||
+                path === "ui.transpose" ||
+                path === "keyboardMapping"
+            ) {
+                this.updateKeyLabels();
             }
         });
         eventBus.on("i18n:change", () => this.#labelPan());
@@ -97,19 +141,64 @@ export class PianoView {
             el.style.left = `${key.left}%`;
             el.style.width = `${key.width}%`;
             el.setAttribute("aria-label", midiNoteToName(key.note));
+
+            const shortcut = document.createElement("span");
+            shortcut.className = "key-shortcut";
             const label = document.createElement("span");
             label.className = "key-label";
-            const name = midiNoteToName(key.note);
-            if (name.startsWith("C") && !name.startsWith("C#")) label.textContent = name;
-            el.appendChild(label);
+
+            el.append(shortcut, label);
             this.keys.set(key.note, el);
             (key.isBlack ? blacks : whites).appendChild(el);
         }
         this.root.append(whites, blacks);
+        this.updateKeyLabels();
         this.#renderNavKeys();
         this.applyZoom();
         this.updateMeta();
         this.#restoreActive();
+    }
+
+    updateKeyLabels() {
+        if (!this.layout) return;
+        const ui = this.appState.settings.ui;
+        const mode = ui.keyLabels || "keys";
+        const keyMap = mode === "keys" ? this.#buildShortcutMap() : null;
+        this.root.dataset.labelMode = mode;
+
+        for (const key of this.layout.keys) {
+            const el = this.keys.get(key.note);
+            if (!el) continue;
+            const labelEl = el.querySelector(".key-label");
+            const shortcutEl = el.querySelector(".key-shortcut");
+            const name = midiNoteToName(key.note);
+            const isC = name.startsWith("C") && !name.startsWith("C#");
+
+            if (labelEl) {
+                if (mode === "none") labelEl.textContent = "";
+                else if (mode === "all") labelEl.textContent = name;
+                else labelEl.textContent = isC ? name : "";
+            }
+            if (shortcutEl) {
+                const cap = keyMap?.get(key.note) || "";
+                shortcutEl.textContent = cap;
+                shortcutEl.hidden = !cap;
+            }
+        }
+    }
+
+    #buildShortcutMap() {
+        const mapping = this.appState.settings.keyboardMapping || {};
+        const base = this.appState.settings.ui.baseNote ?? 60;
+        const transpose = this.appState.settings.ui.transpose || 0;
+        const byNote = new Map();
+        for (const [code, action] of Object.entries(mapping)) {
+            if (action?.type !== "noteOffset") continue;
+            const note = clampMidi(clampMidi(base + (action.offset || 0)) + transpose);
+            const cap = formatKeyCode(code);
+            if (cap && !byNote.has(note)) byNote.set(note, cap);
+        }
+        return byNote;
     }
 
     applyZoom() {
@@ -173,7 +262,9 @@ export class PianoView {
     clearActive() {
         this.sources.clear();
         this.guides.clear();
-        this.keys.forEach((el) => el.classList.remove("is-active", "is-guide"));
+        this.#wrongTimers.forEach((t) => clearTimeout(t));
+        this.#wrongTimers.clear();
+        this.keys.forEach((el) => el.classList.remove("is-active", "is-guide", "is-wrong"));
     }
 
     #onGuide({ note, on }) {
@@ -181,6 +272,18 @@ export class PianoView {
         else this.guides.delete(note);
         this.keys.get(note)?.classList.toggle("is-guide", Boolean(on));
         if (on && this.appState.settings.ui.autoFollow) this.ensureNoteVisible(note);
+    }
+
+    #onWrong({ note }) {
+        const el = this.keys.get(note);
+        if (!el) return;
+        el.classList.add("is-wrong");
+        clearTimeout(this.#wrongTimers.get(note));
+        const timer = setTimeout(() => {
+            el.classList.remove("is-wrong");
+            this.#wrongTimers.delete(note);
+        }, 360);
+        this.#wrongTimers.set(note, timer);
     }
 
     #labelPan() {

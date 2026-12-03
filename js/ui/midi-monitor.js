@@ -1,20 +1,22 @@
-import { MONITOR_MAX_ROWS } from "../config.js";
+import { MONITOR_MAX_ROWS, SOURCE_SCORE } from "../config.js";
 import { eventBus } from "../utils/events.js";
 import { bytesToHex, downloadText, formatTime, $ } from "../utils/helpers.js";
 import { midiNoteToName } from "../utils/notes.js";
 import { i18n } from "../i18n/i18n.js";
 import { EVENT_TYPES } from "../midi/midi-utils.js";
 
-const FILTERS = ["notes", "cc", "pitchBend", "aftertouch", "program", "sysex", "system"];
+const FILTERS = ["notes", "cc", "pitchBend", "aftertouch", "program", "sysex", "system", "score"];
 
 export class MidiMonitor {
     constructor({ appState, notifications }) {
         this.appState = appState;
         this.notifications = notifications;
         this.paused = false;
+        this.dirty = false;
         this.rows = [];
         this.pending = [];
         this.raf = 0;
+        this.panel = document.querySelector('[data-workspace-panel="monitor"]');
         this.tbody = $("#monitor-body");
         this.empty = $("#monitor-empty");
         this.filters = {
@@ -25,6 +27,7 @@ export class MidiMonitor {
             program: true,
             sysex: true,
             system: true,
+            score: true,
             channel: "all",
         };
 
@@ -47,7 +50,17 @@ export class MidiMonitor {
         });
 
         eventBus.on("midi:event", (ev) => this.push(ev));
-        eventBus.on("i18n:change", () => this.#rerender());
+        eventBus.on("i18n:change", () => {
+            const btn = $("#btn-monitor-pause");
+            if (btn) btn.textContent = i18n.t(this.paused ? "monitor.resume" : "monitor.pause");
+            this.#rerender();
+        });
+        eventBus.on("ui:panel-shown", (id) => {
+            if (id === "monitor" && this.dirty) {
+                this.dirty = false;
+                this.#rerender();
+            }
+        });
     }
 
     push(event) {
@@ -65,6 +78,7 @@ export class MidiMonitor {
     clear() {
         this.rows = [];
         this.pending = [];
+        this.dirty = false;
         this.#rerender();
     }
 
@@ -74,7 +88,7 @@ export class MidiMonitor {
             await navigator.clipboard.writeText(text);
             this.notifications.show({ key: "monitor.copied" });
         } catch {
-            this.notifications.show({ type: "error", key: "errors.invalidConfig" });
+            this.notifications.show({ type: "error", key: "errors.clipboardFailed" });
         }
     }
 
@@ -84,14 +98,28 @@ export class MidiMonitor {
 
     #flush() {
         this.raf = 0;
-        if (this.pending.length) {
-            this.rows = this.pending.reverse().concat(this.rows).slice(0, MONITOR_MAX_ROWS);
-            this.pending = [];
-            this.#rerender();
+        if (!this.pending.length) return;
+        const batch = this.pending.reverse();
+        this.pending = [];
+        this.rows = batch.concat(this.rows).slice(0, MONITOR_MAX_ROWS);
+
+        if (this.panel?.hidden) {
+            this.dirty = true;
+            return;
         }
+        const matched = batch.filter((ev) => this.#matches(ev));
+        if (!matched.length) return;
+        const frag = document.createDocumentFragment();
+        for (const ev of matched) frag.appendChild(this.#row(ev));
+        this.tbody.prepend(frag);
+        while (this.tbody.children.length > MONITOR_MAX_ROWS) {
+            this.tbody.lastElementChild?.remove();
+        }
+        this.empty.hidden = this.tbody.children.length > 0;
     }
 
     #matches(event) {
+        if (!this.filters.score && event.sourceId === SOURCE_SCORE) return false;
         if (this.filters.channel !== "all" && String(event.channel) !== this.filters.channel) return false;
         switch (event.type) {
             case EVENT_TYPES.NOTE_ON:
@@ -116,6 +144,11 @@ export class MidiMonitor {
     }
 
     #rerender() {
+        if (this.panel?.hidden) {
+            this.dirty = true;
+            return;
+        }
+        this.dirty = false;
         const visible = this.rows.filter((r) => this.#matches(r));
         this.empty.hidden = visible.length > 0;
         this.tbody.replaceChildren(...visible.map((ev) => this.#row(ev)));
@@ -153,6 +186,7 @@ function sourceLabel(event) {
     if (id === "keyboard") return i18n.t("sources.keyboard");
     if (id === "pointer") return i18n.t("sources.pointer");
     if (id === "simulator") return i18n.t("sources.simulator");
+    if (id === SOURCE_SCORE) return i18n.t("sources.score");
     return id || i18n.t("sources.unknown");
 }
 

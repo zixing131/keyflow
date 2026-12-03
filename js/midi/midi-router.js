@@ -23,6 +23,7 @@ export class MidiRouter {
         this.activeNotes = new Map();
         this.thruPedals = new Map();
         this.nextNoteId = 0;
+        this._lastLoopWarn = 0;
     }
 
     startDetect() {
@@ -47,7 +48,7 @@ export class MidiRouter {
         if (routed.type === EVENT_TYPES.NOTE_ON) {
             const previous = this.activeNotes.get(key);
             if (previous) this.#endNote(key, previous, this.#noteOff(previous));
-            if (this.detect && routed.sourceId !== SOURCE_SCORE) this.#handleDetect(event.note);
+            if (this.detect && routed.sourceId !== SOURCE_SCORE) this.#handleDetect(event);
 
             routed.noteId = ++this.nextNoteId;
             const outputId = this.#maybeThru(routed, settings);
@@ -153,7 +154,7 @@ export class MidiRouter {
         const midi = this.appState.settings.midi;
 
         const transpose = kind === "midi"
-            ? (midiProfile?.transpose ?? 0)
+            ? (midiProfile?.transpose ?? (ui.transpose || 0))
             : (ui.transpose || 0);
 
         if (typeof next.note === "number") {
@@ -177,9 +178,17 @@ export class MidiRouter {
         return event.channel === Number(channelSetting);
     }
 
-    #handleDetect(note) {
+    #handleDetect(event) {
+        const note = event.note;
         if (this.detect.step === "low") {
             this.detect.minNote = note;
+            this.detect.source = {
+                sourceId: event.sourceId,
+                deviceId: event.deviceId || null,
+                name: event.sourceLabel || "",
+                manufacturer: event.deviceManufacturer || "",
+                fingerprint: event.deviceFingerprint || "",
+            };
             this.detect.step = "high";
             eventBus.emit("detect:prompt", { step: "high", minNote: note });
             return;
@@ -192,11 +201,13 @@ export class MidiRouter {
                 minNote = maxNote;
                 maxNote = tmp;
             }
+            const source = this.detect.source || null;
             this.detect = null;
             eventBus.emit("detect:complete", {
                 minNote,
                 maxNote,
                 keyCount: maxNote - minNote + 1,
+                source,
             });
         }
     }
@@ -204,8 +215,16 @@ export class MidiRouter {
     #maybeThru(event, settings) {
         if (event.sourceId === SOURCE_SCORE || !settings.midi.thru || !this.midiOutput?.isReady()) return null;
         const sourceId = event.sourceId || "";
-        if (sourceId.startsWith("midi:") && this.midiOutput.wouldLoop(sourceId.slice(5))) {
+        if (sourceId.startsWith("midi:") && this.midiOutput.wouldLoop(sourceId.slice(5), {
+            name: event.sourceLabel,
+            manufacturer: event.deviceManufacturer,
+        })) {
             logger.debug("thru loop blocked", sourceId);
+            const now = Date.now();
+            if (now - this._lastLoopWarn > 4000) {
+                this._lastLoopWarn = now;
+                eventBus.emit("notify", { type: "warn", key: "notify.thruLoopBlocked" });
+            }
             return null;
         }
         return this.midiOutput.sendEvent(event) ? this.midiOutput.outputId : null;

@@ -6,19 +6,32 @@ export class MidiOutput {
     constructor() {
         this.output = null;
         this.outputId = "";
+        this.outputName = "";
+        this.outputManufacturer = "";
     }
 
     setOutput(output) {
         this.output = output || null;
         this.outputId = output?.id || "";
+        this.outputName = (output?.name || "").trim().toLowerCase();
+        this.outputManufacturer = (output?.manufacturer || "").trim().toLowerCase();
     }
 
     isReady() {
         return Boolean(this.output);
     }
 
-    wouldLoop(inputDeviceId) {
-        return Boolean(this.outputId && inputDeviceId && this.outputId === inputDeviceId);
+    wouldLoop(inputDeviceId, inputInfo = null) {
+        if (!this.outputId) return false;
+        if (inputDeviceId && this.outputId === inputDeviceId) return true;
+        const name = (inputInfo?.name || "").trim().toLowerCase();
+        const manufacturer = (inputInfo?.manufacturer || "").trim().toLowerCase();
+        if (this.outputName && name && this.outputName === name) {
+            if (!this.outputManufacturer || !manufacturer || this.outputManufacturer === manufacturer) {
+                return true;
+            }
+        }
+        return false;
     }
 
     send(bytes) {

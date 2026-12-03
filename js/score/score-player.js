@@ -17,7 +17,7 @@ const PEDAL_LIFT = 0.07;
 /**
  * Plays compiled score events through the audio engine.
  * - MODE_PLAY: full auto-playback with key highlighting.
- * - MODE_FOLLOW: auto-play; user may join in.
+ * - MODE_FOLLOW: softened melody with guide highlights so user can play along.
  * - MODE_TEACH: lights the next melody key(s) and waits for correct press.
  */
 export class ScorePlayer {
@@ -27,6 +27,9 @@ export class ScorePlayer {
         this.piano = pianoView;
         this.score = null;
         this.mode = MODE_PLAY;
+        this.speed = 1;
+        this.loop = false;
+        this.hands = { rh: true, lh: true };
         this.playing = false;
         this.pausedBeat = null;
         this.pausedTeachNotes = null;
@@ -41,7 +44,9 @@ export class ScorePlayer {
         this._teachStepIdx = 0;
         this._teachWaiting = new Set();
         this._teachGuided = new Set();
+        this._followGuides = new Map();
         this._lhCursor = 0;
+        this.stats = { hits: 0, misses: 0 };
         this._unsubscribe = [
             eventBus.on("midi:performance", (event) => this.#checkInput(event)),
             eventBus.on("app:panic", () => this.stop()),
@@ -51,11 +56,80 @@ export class ScorePlayer {
     load(score) {
         this.stop();
         this.score = score;
+        this.stats = { hits: 0, misses: 0 };
         this.#emitProgress(0);
+    }
+
+    setSpeed(rate) {
+        const next = Math.max(0.25, Math.min(2, Number(rate) || 1));
+        if (next === this.speed) return;
+        if (this.playing && this.mode !== MODE_TEACH) {
+            const beatNow = this.#nowBeat();
+            const now = this.audio.ctx.currentTime;
+            this.speed = next;
+            this.beatStart = now - beatNow / this.#bpm();
+            return;
+        }
+        this.speed = next;
+    }
+
+    setLoop(on) {
+        this.loop = Boolean(on);
+    }
+
+    setHands({ rh, lh }) {
+        if (typeof rh === "boolean") this.hands.rh = rh;
+        if (typeof lh === "boolean") this.hands.lh = lh;
+    }
+
+    seek(ratio) {
+        if (!this.score) return;
+        const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+        const targetBeat = clamped * (this.score.beats || 0);
+        const wasPlaying = this.playing;
+
+        if (this.mode === MODE_TEACH) {
+            if (!this._teachSteps.length) this._teachSteps = this.#buildTeachSteps();
+            let idx = this._teachSteps.findIndex((s) => s.beat >= targetBeat);
+            if (idx === -1) idx = Math.max(0, this._teachSteps.length - 1);
+            this._teachStepIdx = idx;
+            const stepBeat = this._teachSteps[idx]?.beat ?? 0;
+            this._lhCursor = 0;
+            while (this._lhCursor < this.score.events.length && this.score.events[this._lhCursor].beat < stepBeat) {
+                this._lhCursor += 1;
+            }
+            this.pausedTeachNotes = null;
+            if (wasPlaying) {
+                this.#silence();
+                this.#showTeachStep();
+            } else {
+                this.pausedBeat = stepBeat;
+                const total = this._teachSteps.length;
+                eventBus.emit("score:progress", {
+                    beat: stepBeat,
+                    total: this.score.beats,
+                    progress: total > 0 ? idx / total : 0,
+                });
+            }
+            return;
+        }
+
+        if (wasPlaying) {
+            this.playing = false;
+            this.#silence();
+            this.pausedBeat = targetBeat;
+            this.play(this.mode);
+        } else {
+            this.pausedBeat = targetBeat;
+            this.#emitProgress(targetBeat);
+        }
     }
 
     play(mode = MODE_PLAY) {
         if (!this.score || this.playing || !Number.isFinite(this.audio.ctx.currentTime)) return;
+        if (this.audio.ctx.state === "suspended" || this.audio.ctx.state === "interrupted") {
+            this.audio.resume?.();
+        }
         if (this._pendingOffs.length) this.#silence();
         const resuming = this.pausedBeat != null && mode === this.mode;
         const position = resuming ? this.pausedBeat : 0;
@@ -72,6 +146,8 @@ export class ScorePlayer {
                 this._teachSteps = this.#buildTeachSteps();
                 this._teachStepIdx = 0;
                 this._lhCursor = 0;
+                this.stats = { hits: 0, misses: 0 };
+                eventBus.emit("score:stats", { ...this.stats });
             }
             eventBus.emit("score:state", { state: "play", score: this.score.id, mode });
             this.#showTeachStep(pendingTeachNotes);
@@ -105,6 +181,7 @@ export class ScorePlayer {
         this.pausedTeachNotes = null;
         if (hasPlayback) this.#silence();
         this.#clearTeachGuide();
+        this.#clearFollowGuides();
         this.piano?.setScoreRange?.(null);
         this.#emitProgress(0);
         eventBus.emit("score:state", { state: "stop" });
@@ -119,6 +196,7 @@ export class ScorePlayer {
         this.playing = false;
         this.#silence();
         this.#clearTeachGuide();
+        this.#clearFollowGuides();
         if (this.mode !== MODE_TEACH) this.#emitProgress(this.pausedBeat);
         eventBus.emit("score:state", { state: "pause" });
     }
@@ -143,18 +221,19 @@ export class ScorePlayer {
         if (minNote <= maxNote) this.piano?.setScoreRange?.({ minNote, maxNote });
     }
 
-    #bpm() { return (this.score?.bpm ?? 120) / 60; }
+    #bpm() { return ((this.score?.bpm ?? 120) * this.speed) / 60; }
     #nowBeat() {
         return Math.max(this.startBeat, (this.audio.ctx.currentTime - this.beatStart) * this.#bpm());
     }
     #scheduleLoop() { this._raf = requestAnimationFrame(() => this.#tick()); }
 
     #setupHands() {
-        this.#cc(CH_RH, CC.VOLUME, 112);
-        this.#cc(CH_RH, CC.EXPRESSION, 112);
+        const follow = this.mode === MODE_FOLLOW;
+        this.#cc(CH_RH, CC.VOLUME, follow ? 52 : 112);
+        this.#cc(CH_RH, CC.EXPRESSION, follow ? 78 : 112);
         this.#cc(CH_RH, CC.PAN, 72);
-        this.#cc(CH_RH, CC.SOFT, 0);
-        this.#cc(CH_RH, CC.BRIGHTNESS, 80);
+        this.#cc(CH_RH, CC.SOFT, follow ? 127 : 0);
+        this.#cc(CH_RH, CC.BRIGHTNESS, follow ? 64 : 80);
         this.#cc(CH_LH, CC.VOLUME, 78);
         this.#cc(CH_LH, CC.EXPRESSION, 88);
         this.#cc(CH_LH, CC.PAN, 52);
@@ -188,8 +267,13 @@ export class ScorePlayer {
             this.#cc(CH_RH, CC.SUSTAIN, 0);
             this.#cc(CH_LH, CC.SUSTAIN, 0);
             this._pedalOn = false;
+            this.#clearFollowGuides();
             this.playing = false;
             this._raf = null;
+            if (this.loop) {
+                this.play(this.mode);
+                return;
+            }
             this.piano?.setScoreRange?.(null);
             eventBus.emit("score:state", { state: "complete", score: this.score.id });
             return;
@@ -217,6 +301,10 @@ export class ScorePlayer {
 
         if (this._teachStepIdx >= this._teachSteps.length) {
             this.playing = false;
+            if (this.loop) {
+                this.play(MODE_TEACH);
+                return;
+            }
             this.#emitProgress(this.score.beats);
             this.piano?.setScoreRange?.(null);
             eventBus.emit("score:state", { state: "complete", score: this.score.id });
@@ -249,10 +337,34 @@ export class ScorePlayer {
         this._teachWaiting.clear();
     }
 
+    #clearFollowGuides() {
+        for (const note of this._followGuides.keys()) {
+            eventBus.emit("score:guide", { note, on: false });
+        }
+        this._followGuides.clear();
+    }
+
+    #setFollowGuide(note, on) {
+        const count = this._followGuides.get(note) || 0;
+        if (on) {
+            this._followGuides.set(note, count + 1);
+            if (count === 0) eventBus.emit("score:guide", { note, on: true });
+        } else if (count > 0) {
+            if (count === 1) {
+                this._followGuides.delete(note);
+                eventBus.emit("score:guide", { note, on: false });
+            } else {
+                this._followGuides.set(note, count - 1);
+            }
+        }
+    }
+
     #advanceTeach() {
         const step = this._teachSteps[this._teachStepIdx];
         const nextStep = this._teachSteps[this._teachStepIdx + 1];
-        this.#playTeachAccompaniment(step.beat, nextStep?.beat ?? this.score.beats + 0.01);
+        if (this.hands.lh) {
+            this.#playTeachAccompaniment(step.beat, nextStep?.beat ?? this.score.beats + 0.01);
+        }
         this._teachStepIdx += 1;
         this.#showTeachStep();
     }
@@ -292,8 +404,15 @@ export class ScorePlayer {
         if (ev.type !== EVENT_TYPES.NOTE_ON || !ev.velocity) return;
         if (ev.sourceId === SOURCE_SCORE) return;
         const hit = ev.note;
-        if (!this._teachWaiting.has(hit)) return;
+        if (!this._teachWaiting.has(hit)) {
+            this.stats.misses += 1;
+            eventBus.emit("score:wrong", { note: hit, stats: { ...this.stats } });
+            eventBus.emit("score:stats", { ...this.stats });
+            return;
+        }
 
+        this.stats.hits += 1;
+        eventBus.emit("score:stats", { ...this.stats });
         this._teachWaiting.delete(hit);
         // Drop guide glow for notes already pressed in this chord.
         if (this._teachGuided.has(hit)) {
@@ -307,10 +426,13 @@ export class ScorePlayer {
     /* ---------- Shared playback ---------- */
 
     #playNote(event, when, bps, inputId, remainingBeats) {
+        const isLh = event.hand === "lh";
+        if (isLh && !this.hands.lh) return;
+        if (!isLh && !this.hands.rh) return;
+
         const offBeat = event.offBeat ?? (event.beat + event.duration);
         const duration = (remainingBeats ?? (offBeat - event.beat)) / bps;
         const durSec = this.score.sourceUrl ? duration : Math.max(0.06, duration);
-        const isLh = event.hand === "lh";
         const channel = isLh ? CH_LH : CH_RH;
         const base = event.velocity ?? (isLh ? 50 : 90);
         const velocity = this.score.sourceUrl ? base
@@ -319,7 +441,9 @@ export class ScorePlayer {
             type: EVENT_TYPES.NOTE_ON, channel, note: event.note, inputId,
             velocity, sourceId: SOURCE_SCORE, time: when, hand: event.hand || "rh",
         });
-        this._pendingOffs.push({ time: when + durSec, note: event.note, channel, hand: event.hand, inputId });
+        const guided = this.mode === MODE_FOLLOW && !isLh;
+        if (guided) this.#setFollowGuide(event.note, true);
+        this._pendingOffs.push({ time: when + durSec, note: event.note, channel, hand: event.hand, inputId, guided });
     }
 
     #flushOffs(ctxNow) {
@@ -327,6 +451,7 @@ export class ScorePlayer {
         const keep = [];
         for (const off of this._pendingOffs) {
             if (off.time > ctxNow + OFF_WINDOW) { keep.push(off); continue; }
+            if (off.guided) this.#setFollowGuide(off.note, false);
             this.router.ingest({
                 type: EVENT_TYPES.NOTE_OFF, channel: off.channel, note: off.note,
                 velocity: 0, sourceId: SOURCE_SCORE, time: off.time, hand: off.hand, inputId: off.inputId,
@@ -374,6 +499,7 @@ export class ScorePlayer {
         clearTimeout(this._teachOffTimer);
         this._pendingOffs = [];
         this._pedalOn = false;
+        this.#clearFollowGuides();
         this.#cc(CH_RH, CC.SUSTAIN, 0);
         this.#cc(CH_LH, CC.SUSTAIN, 0);
         this.#cc(CH_RH, CC.ALL_SOUND_OFF, 0);

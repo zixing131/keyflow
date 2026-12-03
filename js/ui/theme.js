@@ -9,8 +9,11 @@ function resolvedTheme(theme) {
 
 export function applyTheme(theme) {
     const mode = theme === "light" || theme === "dark" ? theme : "system";
+    const resolved = resolvedTheme(mode);
     document.documentElement.dataset.theme = mode;
-    document.documentElement.dataset.themeResolved = resolvedTheme(mode);
+    document.documentElement.dataset.themeResolved = resolved;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", resolved === "light" ? "#e7ecf4" : "#0c0e12");
 }
 
 export function initTheme(theme) {

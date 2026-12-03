@@ -53,6 +53,7 @@ function showPanel(id) {
     document.querySelectorAll("[data-workspace-panel]").forEach((panel) => {
         panel.hidden = panel.dataset.workspacePanel !== id;
     });
+    eventBus.emit("ui:panel-shown", id);
 }
 
 function fillChannelSelects() {
@@ -192,7 +193,11 @@ async function boot() {
         if (settingLang) settingLang.value = lang;
     });
 
-    eventBus.on("theme:change", applyTheme);
+    eventBus.on("theme:change", (theme) => {
+        applyTheme(theme);
+        const sel = $("#select-theme");
+        if (sel) sel.value = theme;
+    });
     eventBus.on("action:panic", () => {
         router.panic();
         notifications.show({ key: "notify.panic" });

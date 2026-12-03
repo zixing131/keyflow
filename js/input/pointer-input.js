@@ -73,7 +73,8 @@ export class PointerInput {
             return;
         }
         const el = document.elementFromPoint(event.clientX, event.clientY);
-        const key = el?.closest?.(".key");
+        const rawKey = el?.closest?.(".key");
+        const key = rawKey && this.root.contains(rawKey) ? rawKey : null;
         const note = key ? Number(key.dataset.note) : null;
         if (note === rec.note) return;
         this.#releaseNote(event.pointerId);

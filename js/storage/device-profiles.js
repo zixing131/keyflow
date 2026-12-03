@@ -70,7 +70,7 @@ export function createProfile(partial = {}) {
         type: partial.type || "local",
         minNote: partial.minNote ?? 36,
         maxNote: partial.maxNote ?? 96,
-        transpose: partial.transpose ?? 0,
+        transpose: partial.transpose === undefined ? null : partial.transpose,
         velocityCurve: partial.velocityCurve || "linear",
         fixedVelocity: partial.fixedVelocity ?? 100,
         pitchBendRange: partial.pitchBendRange ?? 2,

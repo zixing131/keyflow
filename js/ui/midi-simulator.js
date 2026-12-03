@@ -1,5 +1,5 @@
 import { KEYBOARD_PRESETS, SOURCE_SIMULATOR } from "../config.js";
-import { clampMidi, parseHexBytes, $ } from "../utils/helpers.js";
+import { clamp, clampMidi, parseHexBytes, $ } from "../utils/helpers.js";
 import { midiNoteToName, noteNameToMidi } from "../utils/notes.js";
 import { eventBus } from "../utils/events.js";
 import { i18n } from "../i18n/i18n.js";
@@ -21,7 +21,6 @@ export class MidiSimulator {
         this.appState = appState;
         this.notifications = notifications;
         this.channel = 0;
-        this.held = new Set();
 
         this.noteEl = $("#sim-note");
         this.noteNameEl = $("#sim-note-name");
@@ -42,6 +41,9 @@ export class MidiSimulator {
 
         this.#fillProfiles();
         this.#syncNoteName();
+        this.#syncCustomInputs();
+
+        this.profileEl.addEventListener("change", () => this.#syncCustomInputs());
 
         this.noteEl.addEventListener("input", () => this.#syncNoteName());
         this.noteNameEl.addEventListener("change", () => {
@@ -62,16 +64,16 @@ export class MidiSimulator {
         $("#sim-note-on").addEventListener("click", () => this.noteOn());
         $("#sim-note-off").addEventListener("click", () => this.noteOff());
         $("#sim-cc-send").addEventListener("click", () => {
-            this.#send(encodeCc(this.channel, Number(this.ccEl.value), Number(this.ccValEl.value)));
+            this.#send(encodeCc(this.channel, clampMidi(this.ccEl.value), clampMidi(this.ccValEl.value)));
         });
         $("#sim-pc-send").addEventListener("click", () => {
-            this.#send(encodeProgramChange(this.channel, Number(this.pcEl.value)));
+            this.#send(encodeProgramChange(this.channel, clampMidi(this.pcEl.value)));
         });
         $("#sim-cp-send").addEventListener("click", () => {
-            this.#send(encodeChannelPressure(this.channel, Number(this.cpEl.value)));
+            this.#send(encodeChannelPressure(this.channel, clampMidi(this.cpEl.value)));
         });
         $("#sim-poly-send").addEventListener("click", () => {
-            this.#send(encodePolyAftertouch(this.channel, Number(this.paNoteEl.value), Number(this.paValEl.value)));
+            this.#send(encodePolyAftertouch(this.channel, clampMidi(this.paNoteEl.value), clampMidi(this.paValEl.value)));
         });
         $("#sim-hex-send").addEventListener("click", () => this.sendHex());
         $("#sim-apply-profile").addEventListener("click", () => this.applyProfile());
@@ -80,20 +82,20 @@ export class MidiSimulator {
             this.pbValEl.textContent = String(PITCH_BEND_CENTER);
             this.#send(encodePitchBend(this.channel, PITCH_BEND_CENTER));
         });
-        eventBus.on("app:panic", () => this.held.clear());
         eventBus.on("i18n:change", () => this.#fillProfiles());
     }
 
     noteOn() {
         const note = clampMidi(this.noteEl.value);
-        const vel = Number(this.velEl.value);
-        this.held.add(note);
+        const vel = clamp(Math.round(Number(this.velEl.value) || 1), 1, 127);
+        this.noteEl.value = String(note);
+        this.velEl.value = String(vel);
         this.#send(encodeNoteOn(this.channel, note, vel));
     }
 
     noteOff() {
         const note = clampMidi(this.noteEl.value);
-        this.held.delete(note);
+        this.noteEl.value = String(note);
         this.#send(encodeNoteOff(this.channel, note, 64));
     }
 
@@ -123,10 +125,18 @@ export class MidiSimulator {
             minNote = preset.minNote;
             maxNote = preset.maxNote;
         }
-        this.appState.set("ui.presetId", presetId);
-        this.appState.set("ui.minNote", minNote);
-        this.appState.set("ui.maxNote", maxNote);
-        eventBus.emit("piano:rebuild");
+        this.appState.patch({ presetId, minNote, maxNote }, "ui");
+    }
+
+    #syncCustomInputs() {
+        const isCustom = this.profileEl.value === "custom";
+        this.customMin.disabled = !isCustom;
+        this.customMax.disabled = !isCustom;
+        if (!isCustom) {
+            const preset = getPresetById(this.profileEl.value);
+            this.customMin.value = String(preset.minNote);
+            this.customMax.value = String(preset.maxNote);
+        }
     }
 
     #send(bytes) {

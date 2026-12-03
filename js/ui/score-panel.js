@@ -1,7 +1,7 @@
 import { getBuiltinScores, getScoreById } from "../score/scores.js";
 import { ScorePlayer, MODE_PLAY } from "../score/score-player.js";
 import { eventBus } from "../utils/events.js";
-import { $ } from "../utils/helpers.js";
+import { clamp, $ } from "../utils/helpers.js";
 import { i18n } from "../i18n/i18n.js";
 
 function searchText(text) {
@@ -22,6 +22,8 @@ export class ScorePanel {
         this.scores = getBuiltinScores();
         this.visibleScores = this.scores;
         this.currentId = null;
+        this.progressRatio = 0;
+        this._seeking = false;
         this.#bind();
         eventBus.on("i18n:change", () => {
             this.#renderList();
@@ -29,6 +31,18 @@ export class ScorePanel {
         });
         eventBus.on("score:state", ({ state }) => this.#updateButtons(state));
         eventBus.on("score:progress", (progress) => this.#updateProgress(progress));
+        eventBus.on("score:stats", () => this.#renderInfo());
+        eventBus.on("action:play", () => this.player.play($("#score-mode").value || MODE_PLAY));
+        eventBus.on("action:pause", () => this.player.pause());
+        eventBus.on("action:stop", () => this.player.stop());
+        eventBus.on("action:previous", () => this.#navigate(-1));
+        eventBus.on("action:next", () => this.#navigate(1));
+        eventBus.on("action:loop", () => {
+            const el = $("#score-loop");
+            if (!el) return;
+            el.checked = !el.checked;
+            this.player.setLoop(el.checked);
+        });
         this.#renderList();
         if (this.scores.length) this.#select(this.scores[0].id);
     }
@@ -45,6 +59,42 @@ export class ScorePanel {
         $("#score-stop").addEventListener("click", () => this.player.stop());
         $("#score-prev").addEventListener("click", () => this.#navigate(-1));
         $("#score-next").addEventListener("click", () => this.#navigate(1));
+        $("#score-speed")?.addEventListener("change", (e) => {
+            this.player.setSpeed(Number(e.target.value));
+            this.#renderInfo();
+        });
+        $("#score-rh")?.addEventListener("change", (e) => this.player.setHands({ rh: e.target.checked }));
+        $("#score-lh")?.addEventListener("change", (e) => this.player.setHands({ lh: e.target.checked }));
+        $("#score-loop")?.addEventListener("change", (e) => this.player.setLoop(e.target.checked));
+
+        const bar = $("#score-progress");
+        const seekFromEvent = (e) => {
+            const rect = bar.getBoundingClientRect();
+            const ratio = clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+            this.player.seek(ratio);
+        };
+        bar.addEventListener("pointerdown", (e) => {
+            if (e.button != null && e.button !== 0) return;
+            e.preventDefault();
+            this._seeking = true;
+            try { bar.setPointerCapture(e.pointerId); } catch { /* optional */ }
+            seekFromEvent(e);
+        });
+        bar.addEventListener("pointermove", (e) => {
+            if (this._seeking) seekFromEvent(e);
+        });
+        const endSeek = () => { this._seeking = false; };
+        bar.addEventListener("pointerup", endSeek);
+        bar.addEventListener("pointercancel", endSeek);
+        bar.addEventListener("keydown", (e) => {
+            if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                this.player.seek(this.progressRatio - 0.05);
+            } else if (e.key === "ArrowRight") {
+                e.preventDefault();
+                this.player.seek(this.progressRatio + 0.05);
+            }
+        });
     }
 
     #renderList() {
@@ -105,11 +155,17 @@ export class ScorePanel {
         const chinese = i18n.getLanguage() === "zh-CN";
         const title = document.createElement("strong");
         title.textContent = chinese ? score.title : score.originalTitle || score.subtitle || score.title;
+        const { hits, misses } = this.player.stats;
+        const totalTries = hits + misses;
+        const accuracy = totalTries > 0
+            ? i18n.t("score.accuracy", { pct: Math.round((hits / totalTries) * 100) })
+            : null;
         const details = [
             chinese ? score.composer : score.originalComposer || score.composer,
             score.opus,
-            `♩=${Math.round(score.bpm)}`,
+            `♩=${Math.round(score.bpm * this.player.speed)}`,
             i18n.t("score.notes", { count: score.events.length }),
+            accuracy,
         ].filter(Boolean).join(" · ");
         info.replaceChildren(title, document.createElement("br"), details);
         const reference = score.sourceUrl || score.referenceUrl;
@@ -145,6 +201,7 @@ export class ScorePanel {
     }
 
     #updateProgress({ progress }) {
+        this.progressRatio = progress;
         $("#score-progress-bar").style.width = `${(progress * 100).toFixed(1)}%`;
         $("#score-progress").setAttribute("aria-valuenow", Math.round(progress * 100));
     }

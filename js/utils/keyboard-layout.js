@@ -32,8 +32,9 @@ export function buildKeyboardLayout(minNote, maxNote) {
     }
 
     const leftPad = isBlackKey(min) ? 0.42 : 0;
+    const rightPad = isBlackKey(max) ? 0.42 : 0;
     const whiteCount = Math.max(whites.length, 1);
-    const units = whites.length ? whites.length + leftPad : 1;
+    const units = whites.length ? whites.length + leftPad + rightPad : 1;
     const whiteIndex = new Map(whites.map((n, i) => [n, i]));
     const keys = [];
 
@@ -89,11 +90,13 @@ export function computeDisplayRange(physical, mode, custom) {
             return { minNote: clampMidi(min - 12), maxNote: clampMidi(max + 12) };
         case "full":
             return { minNote: 21, maxNote: 108 };
-        case "custom":
-            return {
-                minNote: clampMidi(custom?.minNote ?? min),
-                maxNote: clampMidi(custom?.maxNote ?? max),
-            };
+        case "custom": {
+            const cMin = clampMidi(custom?.minNote ?? min);
+            const cMax = clampMidi(custom?.maxNote ?? max);
+            return cMin <= cMax
+                ? { minNote: cMin, maxNote: cMax }
+                : { minNote: cMax, maxNote: cMin };
+        }
         default:
             return { minNote: min, maxNote: max };
     }

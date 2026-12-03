@@ -9,7 +9,7 @@ export class MidiManager {
         this.midiOutput = midiOutput;
         this.appState = appState;
         this.access = null;
-        this.parser = new MidiParser();
+        this.parsers = new Map();
         this.inputs = new Map();
         this.outputs = new Map();
         this.supported = typeof navigator !== "undefined" && Boolean(navigator.requestMIDIAccess);
@@ -100,11 +100,12 @@ export class MidiManager {
         for (const [id, input] of previousInputs) {
             if (!this.inputs.has(id)) {
                 input.onmidimessage = null;
+                this.parsers.delete(id);
                 this.router.releaseSource(`midi:${id}`);
                 eventBus.emit("notify", {
                     type: "warn",
                     key: "notify.midiDisconnected",
-                    vars: { name: id },
+                    vars: { name: input.name || id },
                 });
             }
         }
@@ -170,13 +171,19 @@ export class MidiManager {
             const input = event.target;
             const sourceId = `midi:${input.id}`;
             const fingerprint = deviceFingerprint(input);
-            const events = this.parser.parse(event.data, {
+            let parser = this.parsers.get(input.id);
+            if (!parser) {
+                parser = new MidiParser();
+                this.parsers.set(input.id, parser);
+            }
+            const events = parser.parse(event.data, {
                 timestamp: event.timeStamp || performance.now(),
                 sourceId,
             });
             events.forEach((ev) => {
                 ev.sourceLabel = input.name || input.id;
                 ev.deviceId = input.id;
+                ev.deviceManufacturer = input.manufacturer || "";
                 ev.deviceFingerprint = fingerprint;
                 this.router.ingest(ev);
             });
@@ -197,7 +204,7 @@ export class MidiManager {
                 type: "midi-input",
                 minNote: this.appState.settings.ui.minNote,
                 maxNote: this.appState.settings.ui.maxNote,
-                transpose: 0,
+                transpose: null,
                 velocityCurve: this.appState.settings.midi.velocityCurve,
                 pitchBendRange: this.appState.settings.midi.pitchBendRange,
             }));
@@ -212,6 +219,7 @@ export class MidiManager {
             if (input.onmidimessage === this._onMessage) this.router.releaseSource(`midi:${input.id}`);
             input.onmidimessage = null;
         });
+        this.parsers.clear();
         if (this.access) {
             this.access.removeEventListener("statechange", this._onStateChange);
         }

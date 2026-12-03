@@ -1,10 +1,17 @@
-import { DEFAULT_AUDIO, DEFAULT_MIDI, DEFAULT_UI, KEYBOARD_PRESETS, POLYPHONY_OPTIONS } from "../config.js";
+import {
+    DEFAULT_AUDIO,
+    DEFAULT_MIDI,
+    DEFAULT_UI,
+    KEYBOARD_PRESETS,
+    POLYPHONY_OPTIONS,
+    TIMBRE_OPTIONS,
+    getPresetById,
+} from "../config.js";
 import { clampMidi, $ } from "../utils/helpers.js";
 import { midiNoteToName, noteNameToMidi } from "../utils/notes.js";
 import { eventBus } from "../utils/events.js";
 import { i18n } from "../i18n/i18n.js";
 import { createProfile, deviceFingerprint, deviceProfiles } from "../storage/device-profiles.js";
-import { getPresetById } from "../config.js";
 
 export class SettingsView {
     constructor({ appState, midiManager, notifications }) {
@@ -88,10 +95,11 @@ export class SettingsView {
         });
         $("#setting-transpose").addEventListener("input", (e) => this.appState.set("ui.transpose", Number(e.target.value)));
         $("#setting-display-mode").addEventListener("change", (e) => this.appState.set("ui.displayMode", e.target.value));
-        $("#setting-display-min").addEventListener("change", (e) => this.appState.set("ui.customDisplayMin", clampMidi(e.target.value)));
-        $("#setting-display-max").addEventListener("change", (e) => this.appState.set("ui.customDisplayMax", clampMidi(e.target.value)));
+        $("#setting-display-min").addEventListener("change", (e) => this.#setDisplayRange("min", e.target.value));
+        $("#setting-display-max").addEventListener("change", (e) => this.#setDisplayRange("max", e.target.value));
         $("#setting-base-note").addEventListener("change", (e) => this.appState.set("ui.baseNote", clampMidi(e.target.value)));
         $("#setting-computer-velocity").addEventListener("input", (e) => this.appState.set("ui.computerVelocity", Number(e.target.value)));
+        $("#setting-timbre").addEventListener("change", (e) => this.appState.set("audio.timbre", e.target.value));
         $("#setting-volume").addEventListener("input", (e) => this.appState.set("audio.masterVolume", Number(e.target.value)));
         $("#setting-attack").addEventListener("input", (e) => this.appState.set("audio.attack", Number(e.target.value)));
         $("#setting-decay").addEventListener("input", (e) => this.appState.set("audio.decay", Number(e.target.value)));
@@ -107,6 +115,9 @@ export class SettingsView {
 
     syncFromState() {
         const s = this.appState.settings;
+        this.#fillPresets();
+        this.#fillPolyphony();
+        this.#fillTimbres();
         $("#setting-language").value = i18n.getLanguage();
         $("#setting-theme").value = s.theme;
         $("#setting-start-panel").value = s.ui.panel === "settings" ? "monitor" : s.ui.panel;
@@ -115,6 +126,8 @@ export class SettingsView {
         $("#setting-channel").value = String(s.midi.channel);
         $("#setting-velocity-curve").value = s.midi.velocityCurve;
         $("#setting-fixed-velocity").value = s.midi.fixedVelocity;
+        $("#setting-fixed-velocity").disabled = s.midi.velocityCurve !== "fixed";
+        $("#setting-fixed-velocity-value").textContent = String(s.midi.fixedVelocity);
         $("#setting-pb-range").value = String(s.midi.pitchBendRange);
         $("#setting-preset").value = s.ui.presetId;
         $("#setting-min-note").value = s.ui.minNote;
@@ -122,23 +135,35 @@ export class SettingsView {
         $("#setting-min-name").value = midiNoteToName(s.ui.minNote);
         $("#setting-max-name").value = midiNoteToName(s.ui.maxNote);
         $("#setting-transpose").value = s.ui.transpose;
-        $("#setting-transpose-value").textContent = String(s.ui.transpose);
+        $("#setting-transpose-value").textContent = (s.ui.transpose > 0 ? "+" : "") + s.ui.transpose;
         $("#setting-display-mode").value = s.ui.displayMode;
         $("#setting-display-min").value = s.ui.customDisplayMin;
         $("#setting-display-max").value = s.ui.customDisplayMax;
+        const customDisplay = s.ui.displayMode === "custom";
+        $("#setting-display-min").disabled = !customDisplay;
+        $("#setting-display-max").disabled = !customDisplay;
         $("#setting-base-note").value = s.ui.baseNote;
         $("#setting-base-name").textContent = midiNoteToName(s.ui.baseNote);
         $("#setting-computer-velocity").value = s.ui.computerVelocity;
+        $("#setting-computer-velocity-value").textContent = String(s.ui.computerVelocity);
+        $("#setting-timbre").value = s.audio.timbre || "piano";
         $("#setting-volume").value = s.audio.masterVolume;
+        $("#setting-volume-value").textContent = `${Math.round(s.audio.masterVolume * 100)}%`;
         $("#setting-attack").value = s.audio.attack;
+        $("#setting-attack-value").textContent = s.audio.attack < 0.1
+            ? `${Math.round(s.audio.attack * 1000)}ms`
+            : `${s.audio.attack.toFixed(2)}s`;
         $("#setting-decay").value = s.audio.decay;
+        $("#setting-decay-value").textContent = `${Number(s.audio.decay).toFixed(2)}s`;
         $("#setting-sustain").value = s.audio.sustain;
+        $("#setting-sustain-value").textContent = `${Math.round(s.audio.sustain * 100)}%`;
         $("#setting-release").value = s.audio.release;
-        $("#setting-reverb").value = s.audio.reverb ?? 0.22;
+        $("#setting-release-value").textContent = `${Number(s.audio.release).toFixed(2)}s`;
+        const reverb = s.audio.reverb ?? 0.22;
+        $("#setting-reverb").value = reverb;
+        $("#setting-reverb-value").textContent = `${Math.round((reverb / 0.6) * 100)}%`;
         $("#setting-polyphony").value = String(s.audio.polyphony);
         $("#setting-debug").checked = s.ui.debugLogging;
-        this.#fillPresets();
-        this.#fillPolyphony();
     }
 
     #fillPresets() {
@@ -158,23 +183,38 @@ export class SettingsView {
 
     #fillPolyphony() {
         const el = $("#setting-polyphony");
-        if (el.options.length) return;
-        POLYPHONY_OPTIONS.forEach((n) => {
+        if (!el.options.length) {
+            POLYPHONY_OPTIONS.forEach((n) => {
+                const opt = document.createElement("option");
+                opt.value = String(n);
+                opt.textContent = String(n);
+                el.append(opt);
+            });
+        }
+        el.value = String(this.appState.settings.audio.polyphony);
+    }
+
+    #fillTimbres() {
+        const el = $("#setting-timbre");
+        if (!el) return;
+        const current = this.appState.settings.audio.timbre || "piano";
+        el.innerHTML = "";
+        TIMBRE_OPTIONS.forEach((t) => {
             const opt = document.createElement("option");
-            opt.value = String(n);
-            opt.textContent = String(n);
+            opt.value = t;
+            opt.textContent = i18n.t(`timbre.${t}`);
             el.append(opt);
         });
+        el.value = current;
     }
 
     #applyPreset(id) {
         const preset = getPresetById(id);
-        this.appState.set("ui.presetId", id);
         if (id !== "custom") {
-            this.appState.set("ui.minNote", preset.minNote);
-            this.appState.set("ui.maxNote", preset.maxNote);
+            this.appState.patch({ presetId: id, minNote: preset.minNote, maxNote: preset.maxNote }, "ui");
+        } else {
+            this.appState.set("ui.presetId", id);
         }
-        eventBus.emit("piano:rebuild");
     }
 
     #setRange(which, value) {
@@ -185,17 +225,34 @@ export class SettingsView {
                 this.syncFromState();
                 return;
             }
-            this.appState.set("ui.minNote", midi);
+            this.appState.patch({ minNote: midi, presetId: "custom" }, "ui");
         } else {
             if (midi < this.appState.settings.ui.minNote) {
                 this.notifications.show({ type: "error", key: "errors.invalidRange" });
                 this.syncFromState();
                 return;
             }
-            this.appState.set("ui.maxNote", midi);
+            this.appState.patch({ maxNote: midi, presetId: "custom" }, "ui");
         }
-        this.appState.set("ui.presetId", "custom");
-        eventBus.emit("piano:rebuild");
+    }
+
+    #setDisplayRange(which, value) {
+        const midi = clampMidi(value);
+        if (which === "min") {
+            if (midi > this.appState.settings.ui.customDisplayMax) {
+                this.notifications.show({ type: "error", key: "errors.invalidRange" });
+                this.syncFromState();
+                return;
+            }
+            this.appState.set("ui.customDisplayMin", midi);
+        } else {
+            if (midi < this.appState.settings.ui.customDisplayMin) {
+                this.notifications.show({ type: "error", key: "errors.invalidRange" });
+                this.syncFromState();
+                return;
+            }
+            this.appState.set("ui.customDisplayMax", midi);
+        }
     }
 
     async saveProfile() {

@@ -152,8 +152,12 @@ html {
     gap: 4px;
   }
 
-  html:not(.is-play-landscape) :is(.piano, .piano-scroll, .piano-nav, .piano-grip) {
+  html:not(.is-play-landscape) :is(.piano, .piano-scroll) {
     touch-action: pan-y pinch-zoom;
+  }
+
+  html:not(.is-play-landscape) :is(.piano-nav, .piano-grip) {
+    touch-action: none;
   }
 
   .workspace,

@@ -28,7 +28,12 @@
     "noResults": "没有匹配的琴谱",
     "notes": "{count} 个音符",
     "source": "Mutopia 原谱",
-    "reference": "旋律参考谱"
+    "reference": "旋律参考谱",
+    "speed": "速度",
+    "rh": "右手",
+    "lh": "左手",
+    "loop": "循环",
+    "accuracy": "正确率 {pct}%"
   },
   "midi": {
     "connect": "连接 MIDI",
@@ -65,7 +70,19 @@
     "pitchBend": "弯音",
     "modulation": "调制",
     "range": "音域",
-    "custom": "自定义"
+    "custom": "自定义",
+    "timbre": "音色",
+    "labels": "琴键标注",
+    "labelsKeys": "电脑键位",
+    "labelsC": "仅 C 音",
+    "labelsAll": "全部音名",
+    "labelsNone": "隐藏"
+  },
+  "timbre": {
+    "piano": "原声钢琴",
+    "epiano": "电钢 EP",
+    "organ": "风琴",
+    "synth": "合成器"
   },
   "piano": {
     "keys": "{count} 键",
@@ -95,6 +112,7 @@
     "program": "音色",
     "sysex": "SysEx",
     "system": "系统",
+    "score": "琴谱",
     "all": "全部",
     "copied": "已复制到剪贴板"
   },
@@ -157,10 +175,12 @@
     "baseNote": "基准音",
     "defaultVelocity": "默认力度",
     "masterVolume": "主音量",
+    "timbre": "音色",
     "attack": "起音",
     "decay": "衰减",
     "sustainLevel": "延音电平",
     "release": "释音",
+    "reverb": "混响",
     "polyphony": "复音数",
     "debugLogging": "调试日志",
     "saveProfile": "保存设备配置",
@@ -179,14 +199,15 @@
     "action": "功能",
     "key": "按键",
     "bind": "绑定",
-    "waiting": "请按下电脑键…",
+    "waiting": "请按下电脑键（Esc 取消）…",
     "add": "添加",
     "delete": "删除",
     "reset": "恢复默认",
     "export": "导出 JSON",
     "import": "导入 JSON",
     "unbound": "未绑定",
-    "offset": "偏移"
+    "offset": "偏移",
+    "rebound": "已覆盖原有按键绑定：{key}"
   },
   "actions": {
     "noteOffset": "音符",
@@ -244,7 +265,8 @@
     "audioSuspended": "点击页面以启用声音",
     "invalidConfig": "配置已损坏，已恢复默认",
     "invalidMidi": "无效 MIDI 消息",
-    "invalidRange": "最低键必须小于或等于最高键"
+    "invalidRange": "最低键必须小于或等于最高键",
+    "clipboardFailed": "无法复制到剪贴板"
   },
   "midiTypes": {
     "noteOn": "Note On",
@@ -261,6 +283,7 @@
     "keyboard": "电脑键盘",
     "pointer": "钢琴",
     "simulator": "模拟器",
+    "score": "琴谱",
     "unknown": "未知"
   },
   "cc": {

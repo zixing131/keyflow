@@ -66,8 +66,13 @@ export const KEYBOARD_PRESETS = [
 
 export const DEFAULT_PRESET_ID = "61-standard";
 
+export const TIMBRE_OPTIONS = ["piano", "epiano", "organ", "synth"];
+
+export const KEY_LABEL_MODES = ["keys", "c", "all", "none"];
+
 export const DEFAULT_AUDIO = {
     masterVolume: 0.9,
+    timbre: "piano",
     attack: 0.004,
     decay: 1.15,
     sustain: 0.16,
@@ -105,6 +110,7 @@ export const DEFAULT_UI = {
     customDisplayMin: 36,
     customDisplayMax: 96,
     zoom: "fit",
+    keyLabels: "keys",
     autoFollow: true,
     panel: "monitor",
     debugLogging: false,
@@ -153,8 +159,6 @@ export const MAPPING_ACTIONS = [
     "play",
     "pause",
     "stop",
-    "record",
-    "metronome",
     "loop",
     "previous",
     "next",

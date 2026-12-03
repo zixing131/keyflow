@@ -17,6 +17,9 @@ export class RangeDetect {
         $("#btn-detect-cancel").addEventListener("click", () => this.close());
         $("#btn-detect-retry").addEventListener("click", () => this.start());
         $("#btn-detect-save").addEventListener("click", () => this.save());
+        this.modal.addEventListener("click", (e) => {
+            if (e.target === this.modal) this.close();
+        });
 
         eventBus.on("detect:start", () => this.start());
         eventBus.on("detect:prompt", (p) => this.#prompt(p));
@@ -42,17 +45,24 @@ export class RangeDetect {
 
     async save() {
         if (!this.pending) return;
-        this.appState.set("ui.minNote", this.pending.minNote);
-        this.appState.set("ui.maxNote", this.pending.maxNote);
-        this.appState.set("ui.presetId", "custom");
-        await deviceProfiles.save(createProfile({
-            id: "local:display",
-            fingerprint: "local:display",
-            name: "KeyFlow",
+        this.appState.patch({
             minNote: this.pending.minNote,
             maxNote: this.pending.maxNote,
-            transpose: this.appState.settings.ui.transpose,
+            presetId: "custom",
+        }, "ui");
+        const src = this.pending.source;
+        const isMidi = Boolean(src?.sourceId?.startsWith("midi:"));
+        await deviceProfiles.save(createProfile({
+            id: isMidi ? src.sourceId : "local:display",
+            fingerprint: isMidi ? (src.fingerprint || src.sourceId) : "local:display",
+            name: isMidi ? (src.name || src.sourceId) : "KeyFlow",
+            manufacturer: isMidi ? (src.manufacturer || "") : "",
+            type: isMidi ? "midi-input" : "local",
+            minNote: this.pending.minNote,
+            maxNote: this.pending.maxNote,
+            transpose: isMidi ? null : this.appState.settings.ui.transpose,
             velocityCurve: this.appState.settings.midi.velocityCurve,
+            fixedVelocity: this.appState.settings.midi.fixedVelocity,
             pitchBendRange: this.appState.settings.midi.pitchBendRange,
         }));
         this.notifications.show({
@@ -63,7 +73,6 @@ export class RangeDetect {
                 high: midiNoteToName(this.pending.maxNote),
             },
         });
-        eventBus.emit("piano:rebuild");
         this.close();
     }
 

@@ -3,10 +3,11 @@ import { midiNoteToName, noteNameToMidi, getNoteInfo, isBlackKey } from "../js/u
 import { buildKeyboardLayout, computeDisplayRange } from "../js/utils/keyboard-layout.js";
 import { keyCount } from "../js/config.js";
 import { EVENT_TYPES } from "../js/midi/midi-utils.js";
-import { pointerLocalX } from "../js/utils/helpers.js";
+import { applyVelocityCurve, pointerLocalX } from "../js/utils/helpers.js";
 import { pianoVelocityGain, VoiceManager } from "../js/audio/voice-manager.js";
 import { compileScore, FUR_ELISE, getBuiltinScores, getScoreById, TWINKLE } from "../js/score/scores.js";
 
+import { MidiOutput } from "../js/midi/midi-output.js";
 import { MidiRouter } from "../js/midi/midi-router.js";
 import { MODE_FOLLOW, MODE_TEACH, ScorePlayer } from "../js/score/score-player.js";
 import { eventBus } from "../js/utils/events.js";
@@ -131,6 +132,7 @@ export function runKeyFlowTests(assert) {
     testNoteRouting(assert);
     testVoiceReuse(assert);
     testScoreTransport(assert);
+    testBugfixRegressions(assert);
 }
 
 function testProofreadScores(assert) {
@@ -306,6 +308,98 @@ function testScoreTransport(assert) {
     } finally {
         player.destroy();
         unsubscribe();
+        globalThis.requestAnimationFrame = originalRequest;
+        globalThis.cancelAnimationFrame = originalCancel;
+    }
+}
+
+function testBugfixRegressions(assert) {
+    // 1. Soft velocity curve never collapses low Note On velocity to 0.
+    assert.ok(applyVelocityCurve(1, "soft") >= 1, "Soft velocity curve keeps velocity 1 >= 1");
+    assert.ok(applyVelocityCurve(2, "soft") >= 1, "Soft velocity curve keeps velocity 2 >= 1");
+
+    // 2. Trailing black keys (D#, A#) fit within 100% layout width.
+    const trailingBlack = buildKeyboardLayout(60, 70); // C4..A#4
+    assert.ok(trailingBlack.keys.every((k) => k.left >= 0 && k.left + k.width <= 100.01),
+        "Trailing black key stays inside 100% piano width");
+
+    // 3. Inverted custom display range normalizes ascending.
+    const inverted = computeDisplayRange({ minNote: 36, maxNote: 96 }, "custom", { minNote: 84, maxNote: 48 });
+    assert.equal(inverted.minNote, 48, "Inverted custom display range normalizes minNote");
+    assert.equal(inverted.maxNote, 84, "Inverted custom display range normalizes maxNote");
+
+    // 4. MIDI Thru loop detection catches matching physical device names across distinct port IDs.
+    const out = new MidiOutput();
+    out.setOutput({ id: "out-port-2", name: "Keystation 61", manufacturer: "M-Audio" });
+    assert.ok(out.wouldLoop("in-port-1", { name: "Keystation 61", manufacturer: "M-Audio" }),
+        "MidiOutput.wouldLoop detects same device across separate input/output port IDs");
+    assert.ok(!out.wouldLoop("in-port-3", { name: "Launchkey Mini", manufacturer: "Novation" }),
+        "MidiOutput.wouldLoop allows forwarding to a different device");
+
+    // 5. MIDI input falls back to toolbar transpose when profile has no explicit transpose override.
+    const heard = [];
+    const settings = { ui: { transpose: 3 }, midi: { channel: "omni", velocityCurve: "linear" } };
+    const router = new MidiRouter({
+        audio: { handle: (e) => heard.push(e) },
+        appState: { settings },
+        getDeviceProfile: () => ({ transpose: null }),
+    });
+    router.ingest({ type: EVENT_TYPES.NOTE_ON, sourceId: "midi:dev1", channel: 0, note: 60, velocity: 90 });
+    assert.equal(heard.at(-1).note, 63, "MIDI input without explicit profile transpose follows toolbar transpose");
+
+    // 6. ScorePlayer follow guides, speed, seek, hand mute, and teach wrong-key feedback.
+    const originalRequest = globalThis.requestAnimationFrame;
+    const originalCancel = globalThis.cancelAnimationFrame;
+    let frame;
+    globalThis.requestAnimationFrame = (cb) => { frame = cb; return 1; };
+    globalThis.cancelAnimationFrame = () => { frame = null; };
+    const audio = { ctx: { currentTime: 0 } };
+    const events = [];
+    const guides = [];
+    const wrongs = [];
+    const unsubGuide = eventBus.on("score:guide", (g) => guides.push(g));
+    const unsubWrong = eventBus.on("score:wrong", (w) => wrongs.push(w));
+    const player = new ScorePlayer({ audio, router: { ingest: (e) => events.push(e) } });
+    const score = {
+        id: "fx",
+        bpm: 120,
+        beats: 4,
+        pedal: false,
+        events: [
+            { beat: 0, duration: 0.5, note: 60, hand: "rh" },
+            { beat: 0, duration: 0.5, note: 48, hand: "lh" },
+            { beat: 2, duration: 0.5, note: 64, hand: "rh" },
+        ],
+    };
+    try {
+        player.load(score);
+        player.play(MODE_FOLLOW);
+        audio.ctx.currentTime = 0.02;
+        frame();
+        assert.ok(guides.some((g) => g.note === 60 && g.on), "Follow mode emits visual guide for RH notes");
+
+        player.stop();
+        events.length = 0;
+        player.setHands({ rh: false, lh: true });
+        player.play(MODE_FOLLOW);
+        audio.ctx.currentTime = 0.04;
+        frame();
+        const playedNotes = events.filter((e) => e.type === EVENT_TYPES.NOTE_ON).map((e) => e.note);
+        assert.equal(playedNotes.join(","), "48", "Muting RH plays only LH notes");
+
+        player.stop();
+        player.setHands({ rh: true, lh: true });
+        player.seek(0.5);
+        assert.equal(player.pausedBeat, 2, "Seek updates paused beat position");
+
+        player.play(MODE_TEACH);
+        eventBus.emit("midi:performance", { type: EVENT_TYPES.NOTE_ON, sourceId: "keyboard", note: 61, velocity: 80 });
+        assert.equal(wrongs.length, 1, "Teach mode emits score:wrong on incorrect key");
+        assert.equal(player.stats.misses, 1, "Teach mode counts misses");
+    } finally {
+        player.destroy();
+        unsubGuide();
+        unsubWrong();
         globalThis.requestAnimationFrame = originalRequest;
         globalThis.cancelAnimationFrame = originalCancel;
     }

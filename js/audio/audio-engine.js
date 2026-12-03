@@ -17,10 +17,18 @@ function createChannelState() {
         pan: 0,
         modulation: 0,
         expression: 1,
-        program: 0,
+        program: null,
         pressure: 0,
         brightness: 1,
     };
+}
+
+function programToTimbre(program) {
+    if (program == null) return null;
+    if (program >= 4 && program <= 7) return "epiano";
+    if (program >= 16 && program <= 23) return "organ";
+    if (program >= 80 && program <= 95) return "synth";
+    return "piano";
 }
 
 function channelKey({ sourceId, channel }) {
@@ -53,6 +61,9 @@ export class AudioEngine {
             if (path === "audio.polyphony" || path === "audio") {
                 this.voices.setPolyphony(this.appState.settings.audio.polyphony);
             }
+            if (path === "audio.timbre" || path === "audio") {
+                this.channels.forEach((ch) => { ch.program = null; });
+            }
         });
     }
 
@@ -83,9 +94,14 @@ export class AudioEngine {
                 this.#channel(channelKey(event)).program = event.program;
                 eventBus.emit("audio:program", event);
                 break;
-            case EVENT_TYPES.CHANNEL_PRESSURE:
-                this.#channel(channelKey(event)).pressure = event.pressure;
+            case EVENT_TYPES.CHANNEL_PRESSURE: {
+                const key = channelKey(event);
+                const ch = this.#channel(key);
+                ch.pressure = event.pressure;
+                const amount = 0.6 + (event.pressure / 127) * 0.8;
+                this.voices.forChannel(key, (voice) => voice.setFilter(amount));
                 break;
+            }
             case EVENT_TYPES.POLY_AFTERTOUCH:
                 this.#polyAftertouch(event);
                 break;
@@ -100,12 +116,16 @@ export class AudioEngine {
         const ch = this.#channel(key);
         const voice = this.voices.allocate(key, note, noteId);
         const level = Math.max(0.05, (ch.volume ?? 1) * (ch.expression ?? 1));
+        const timbre = programToTimbre(ch.program) || this.appState.settings.audio.timbre || "piano";
         voice.start({
             note,
             noteId,
             channel: key,
             frequency: midiToFreq(note) * this.#bendRatio(ch, event.pitchBendRange),
-            velocity: Math.max(1, Math.min(127, Math.round(velocity * level))),
+            velocity: Math.max(1, Math.min(127, velocity)),
+            level,
+            modulation: ch.modulation,
+            timbre,
             time: event.time,
             envelope: this.appState.settings.audio,
             soft: ch.soft,
@@ -144,14 +164,21 @@ export class AudioEngine {
                 ch.pan = midiPanToStereo(value);
                 this.voices.forChannel(key, (v) => v.setPan(ch.pan));
                 break;
-            case CC.VOLUME:
+            case CC.VOLUME: {
                 ch.volume = value / 127;
+                const level = Math.max(0.05, ch.volume * (ch.expression ?? 1));
+                this.voices.forChannel(key, (v) => v.setLevel(level));
                 break;
-            case CC.EXPRESSION:
+            }
+            case CC.EXPRESSION: {
                 ch.expression = value / 127;
+                const level = Math.max(0.05, (ch.volume ?? 1) * ch.expression);
+                this.voices.forChannel(key, (v) => v.setLevel(level));
                 break;
+            }
             case CC.MODULATION:
                 ch.modulation = value / 127;
+                this.voices.forChannel(key, (v) => v.setModulation(ch.modulation));
                 eventBus.emit("audio:mod", { channel: event.channel, value: ch.modulation });
                 break;
             case CC.BRIGHTNESS:
@@ -250,6 +277,12 @@ export class AudioEngine {
         ch.expression = 1;
         ch.pan = 0;
         ch.brightness = 1;
+        this.voices.forChannel(key, (v) => {
+            v.setLevel(Math.max(0.05, ch.volume ?? 1));
+            v.setModulation(0);
+            v.setPan(0);
+            v.setFilter(1);
+        });
         this.#emitPedals(event, ch);
         this.pitchBend({
             type: EVENT_TYPES.PITCH_BEND,

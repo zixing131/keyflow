@@ -182,12 +182,21 @@
   color: var(--muted);
 }
 .score-progress {
-  height: 6px;
+  height: 10px;
   background: var(--line);
   border-radius: 99px;
   flex-shrink: 0;
   margin: 4px 0 10px;
   overflow: hidden;
+  cursor: pointer;
+  touch-action: none;
+}
+.score-progress:hover {
+  filter: brightness(1.1);
+}
+.score-progress:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .score-progress-bar {
   height: 100%;

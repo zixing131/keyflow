@@ -125,16 +125,22 @@ export function formatTime(ms) {
 export function applyVelocityCurve(velocity, curve, fixedVelocity = 100) {
     const v = clampVelocity(velocity);
     if (v <= 0) return 0;
+    let out;
     switch (curve) {
         case "soft":
-            return clampVelocity(Math.round(127 * (v / 127) ** 1.6));
+            out = Math.round(127 * (v / 127) ** 1.6);
+            break;
         case "hard":
-            return clampVelocity(Math.round(127 * (v / 127) ** 0.55));
+            out = Math.round(127 * (v / 127) ** 0.55);
+            break;
         case "fixed":
-            return clampVelocity(fixedVelocity || 100);
+            out = fixedVelocity || 100;
+            break;
         default:
-            return v;
+            out = v;
+            break;
     }
+    return clamp(clampVelocity(out), 1, 127);
 }
 
 export function unique(list) {

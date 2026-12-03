@@ -36,8 +36,12 @@ export class KeyboardInput {
 
     onKeyDown(event) {
         if (this.waitingBind) {
-            eventBus.emit("mapping:capture", { code: event.code, event });
             event.preventDefault();
+            if (event.code === "Escape") {
+                eventBus.emit("mapping:cancel");
+            } else {
+                eventBus.emit("mapping:capture", { code: event.code, event });
+            }
             return;
         }
         if (isEditableTarget(event.target)) return;
@@ -49,6 +53,7 @@ export class KeyboardInput {
             return;
         }
         if (settingsOpen) return;
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
         if (event.repeat) return;
         if (this.pressedKeys.has(event.code)) return;
 

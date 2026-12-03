@@ -28,7 +28,12 @@
     "noResults": "No matching scores",
     "notes": "{count} notes",
     "source": "Mutopia score",
-    "reference": "Melody reference"
+    "reference": "Melody reference",
+    "speed": "Speed",
+    "rh": "RH",
+    "lh": "LH",
+    "loop": "Loop",
+    "accuracy": "Accuracy {pct}%"
   },
   "midi": {
     "connect": "Connect MIDI",
@@ -65,7 +70,19 @@
     "pitchBend": "Pitch Bend",
     "modulation": "Mod",
     "range": "Range",
-    "custom": "Custom"
+    "custom": "Custom",
+    "timbre": "Sound",
+    "labels": "Key labels",
+    "labelsKeys": "Computer keys",
+    "labelsC": "C notes",
+    "labelsAll": "All notes",
+    "labelsNone": "Hidden"
+  },
+  "timbre": {
+    "piano": "Grand Piano",
+    "epiano": "Electric Piano",
+    "organ": "Organ",
+    "synth": "Poly Synth"
   },
   "piano": {
     "keys": "{count} keys",
@@ -95,6 +112,7 @@
     "program": "Program",
     "sysex": "SysEx",
     "system": "System",
+    "score": "Score",
     "all": "All",
     "copied": "Copied to clipboard"
   },
@@ -157,10 +175,12 @@
     "baseNote": "Base note",
     "defaultVelocity": "Default velocity",
     "masterVolume": "Master volume",
+    "timbre": "Sound",
     "attack": "Attack",
     "decay": "Decay",
     "sustainLevel": "Sustain level",
     "release": "Release",
+    "reverb": "Reverb",
     "polyphony": "Polyphony",
     "debugLogging": "Debug logging",
     "saveProfile": "Save device profile",
@@ -179,14 +199,15 @@
     "action": "Action",
     "key": "Key",
     "bind": "Bind",
-    "waiting": "Press a key…",
+    "waiting": "Press a key (Esc to cancel)…",
     "add": "Add",
     "delete": "Delete",
     "reset": "Reset default",
     "export": "Export JSON",
     "import": "Import JSON",
     "unbound": "Unbound",
-    "offset": "Offset"
+    "offset": "Offset",
+    "rebound": "Reassigned key: {key}"
   },
   "actions": {
     "noteOffset": "Note",
@@ -244,7 +265,8 @@
     "audioSuspended": "Click anywhere to enable audio",
     "invalidConfig": "Broken settings restored to defaults",
     "invalidMidi": "Invalid MIDI message",
-    "invalidRange": "Lowest key must be less than or equal to highest key"
+    "invalidRange": "Lowest key must be less than or equal to highest key",
+    "clipboardFailed": "Could not copy to clipboard"
   },
   "midiTypes": {
     "noteOn": "Note On",
@@ -261,6 +283,7 @@
     "keyboard": "Computer keyboard",
     "pointer": "Piano",
     "simulator": "Simulator",
+    "score": "Score",
     "unknown": "Unknown"
   },
   "cc": {

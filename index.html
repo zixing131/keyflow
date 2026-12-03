@@ -72,6 +72,14 @@
         <select id="toolbar-preset" class="select"></select>
       </label>
       <label class="field">
+        <span data-i18n="toolbar.timbre">Sound</span>
+        <select id="toolbar-timbre" class="select"></select>
+      </label>
+      <label class="field">
+        <span data-i18n="toolbar.labels">Key labels</span>
+        <select id="toolbar-labels" class="select"></select>
+      </label>
+      <label class="field">
         <span data-i18n="toolbar.zoom">Zoom</span>
         <select id="toolbar-zoom" class="select"></select>
       </label>
@@ -108,9 +116,9 @@
       <div class="piano-meta-row">
         <div id="piano-meta" class="piano-meta"></div>
         <div class="pedals">
-          <span id="led-sustain" class="led" data-i18n="toolbar.sustain">Sustain</span>
-          <span id="led-sostenuto" class="led" data-i18n="toolbar.sostenuto">Sostenuto</span>
-          <span id="led-soft" class="led" data-i18n="toolbar.soft">Soft</span>
+          <button type="button" id="led-sustain" class="led" aria-pressed="false" data-i18n="toolbar.sustain">Sustain</button>
+          <button type="button" id="led-sostenuto" class="led" aria-pressed="false" data-i18n="toolbar.sostenuto">Sostenuto</button>
+          <button type="button" id="led-soft" class="led" aria-pressed="false" data-i18n="toolbar.soft">Soft</button>
         </div>
       </div>
       <div id="piano-nav" class="piano-nav" hidden role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -144,6 +152,7 @@
               <label><input type="checkbox" id="filter-program" checked> <span data-i18n="monitor.program">Program</span></label>
               <label><input type="checkbox" id="filter-sysex" checked> <span data-i18n="monitor.sysex">SysEx</span></label>
               <label><input type="checkbox" id="filter-system" checked> <span data-i18n="monitor.system">System</span></label>
+              <label><input type="checkbox" id="filter-score" checked> <span data-i18n="monitor.score">Score</span></label>
               <label class="field inline">
                 <span data-i18n="monitor.ch">Ch</span>
                 <select id="monitor-filter-channel" data-channels="all"></select>
@@ -295,11 +304,22 @@
         <div class="panel" data-workspace-panel="scores" id="score-panel" hidden>
           <div class="score-controls">
             <div class="panel-toolbar">
-              <select id="score-mode" class="select" data-i18n-aria="score.mode">
-                <option value="play" data-i18n="score.listen">Listen</option>
-                <option value="follow" data-i18n="score.follow">Play Along</option>
-                <option value="teach" data-i18n="score.teach">Learn</option>
-              </select>
+              <div class="filters">
+                <select id="score-mode" class="select" data-i18n-aria="score.mode">
+                  <option value="play" data-i18n="score.listen">Listen</option>
+                  <option value="follow" data-i18n="score.follow">Play Along</option>
+                  <option value="teach" data-i18n="score.teach">Learn</option>
+                </select>
+                <select id="score-speed" class="select" data-i18n-aria="score.speed">
+                  <option value="0.5">0.5×</option>
+                  <option value="0.75">0.75×</option>
+                  <option value="1" selected>1.0×</option>
+                  <option value="1.25">1.25×</option>
+                </select>
+                <label><input type="checkbox" id="score-rh" checked> <span data-i18n="score.rh">RH</span></label>
+                <label><input type="checkbox" id="score-lh" checked> <span data-i18n="score.lh">LH</span></label>
+                <label><input type="checkbox" id="score-loop"> <span data-i18n="score.loop">Loop</span></label>
+              </div>
               <div class="panel-actions">
                 <button type="button" id="score-prev" class="btn btn-small" data-i18n-aria="score.previous">‹</button>
                 <button type="button" id="score-play" class="btn btn-small" data-i18n="score.play">▶ Play</button>
@@ -310,7 +330,7 @@
               </div>
             </div>
             <div id="score-info" class="score-info"></div>
-            <div id="score-progress" class="score-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria="score.progress">
+            <div id="score-progress" class="score-progress" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria="score.progress">
               <div id="score-progress-bar" class="score-progress-bar" style="width:0%"></div>
             </div>
             <input id="score-search" type="search" data-i18n-aria="score.search" data-i18n-placeholder="score.search" placeholder="Search scores">
@@ -377,7 +397,7 @@
               <option value="fixed" data-i18n="settings.curveFixed">Fixed</option>
             </select>
           </label>
-          <label class="field"><span data-i18n="settings.fixedVelocity">Fixed velocity</span>
+          <label class="field"><span><span data-i18n="settings.fixedVelocity">Fixed velocity</span> <span id="setting-fixed-velocity-value" class="mono">100</span></span>
             <input id="setting-fixed-velocity" type="range" min="1" max="127" value="100">
           </label>
           <label class="field"><span data-i18n="settings.pitchBendRange">Pitch bend range</span>
@@ -427,28 +447,31 @@
           <label class="field"><span><span data-i18n="settings.baseNote">Base note</span> <span id="setting-base-name">C4</span></span>
             <input id="setting-base-note" type="number" min="0" max="127" value="60">
           </label>
-          <label class="field"><span data-i18n="settings.defaultVelocity">Default velocity</span>
+          <label class="field"><span><span data-i18n="settings.defaultVelocity">Default velocity</span> <span id="setting-computer-velocity-value" class="mono">100</span></span>
             <input id="setting-computer-velocity" type="range" min="1" max="127" value="100">
           </label>
         </div>
 
         <div data-settings-panel="audio" class="settings-grid" hidden>
-          <label class="field"><span data-i18n="settings.masterVolume">Master volume</span>
+          <label class="field"><span data-i18n="settings.timbre">Sound</span>
+            <select id="setting-timbre"></select>
+          </label>
+          <label class="field"><span><span data-i18n="settings.masterVolume">Master volume</span> <span id="setting-volume-value" class="mono">90%</span></span>
             <input id="setting-volume" type="range" min="0" max="1" step="0.01">
           </label>
-          <label class="field"><span data-i18n="settings.attack">Attack</span>
+          <label class="field"><span><span data-i18n="settings.attack">Attack</span> <span id="setting-attack-value" class="mono">4ms</span></span>
             <input id="setting-attack" type="range" min="0.001" max="1" step="0.001">
           </label>
-          <label class="field"><span data-i18n="settings.decay">Decay</span>
+          <label class="field"><span><span data-i18n="settings.decay">Decay</span> <span id="setting-decay-value" class="mono">1.15s</span></span>
             <input id="setting-decay" type="range" min="0.01" max="3" step="0.01">
           </label>
-          <label class="field"><span data-i18n="settings.sustainLevel">Sustain</span>
+          <label class="field"><span><span data-i18n="settings.sustainLevel">Sustain</span> <span id="setting-sustain-value" class="mono">16%</span></span>
             <input id="setting-sustain" type="range" min="0" max="1" step="0.01">
           </label>
-          <label class="field"><span data-i18n="settings.release">Release</span>
+          <label class="field"><span><span data-i18n="settings.release">Release</span> <span id="setting-release-value" class="mono">0.36s</span></span>
             <input id="setting-release" type="range" min="0.02" max="4" step="0.01">
           </label>
-          <label class="field"><span data-i18n="settings.reverb">Reverb</span>
+          <label class="field"><span><span data-i18n="settings.reverb">Reverb</span> <span id="setting-reverb-value" class="mono">22%</span></span>
             <input id="setting-reverb" type="range" min="0" max="0.6" step="0.01">
           </label>
           <label class="field"><span data-i18n="settings.polyphony">Polyphony</span>
@@ -465,8 +488,8 @@
   </div>
 
   <div id="modal-detect" class="modal" hidden>
-    <div class="modal-card">
-      <h2 data-i18n="detect.title">Detect keyboard range</h2>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="detect-title">
+      <h2 id="detect-title" data-i18n="detect.title">Detect keyboard range</h2>
       <p id="detect-text"></p>
       <p id="detect-result" hidden></p>
       <div class="row-actions">
