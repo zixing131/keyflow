@@ -183,6 +183,11 @@ async function boot() {
         appState.set("theme", e.target.value);
         applyTheme(e.target.value);
     });
+    document.querySelectorAll(".topbar, .toolbar, .score-controls").forEach((el) => {
+        el.addEventListener("change", (e) => {
+            if (e.target instanceof HTMLSelectElement) e.target.blur();
+        });
+    });
 
     eventBus.on("i18n:change", (lang) => {
         fillChannelSelects();

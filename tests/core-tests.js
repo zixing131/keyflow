@@ -403,6 +403,13 @@ function testBugfixRegressions(assert) {
         guides.length = 0;
         player.play(MODE_TEACH);
         assert.ok(guides.some((g) => g.note === 64 && g.on), "Seeking after setMode(teach) starts at the sought teach step");
+
+        player.setLoop(true);
+        events.length = 0;
+        guides.length = 0;
+        eventBus.emit("midi:performance", { type: EVENT_TYPES.NOTE_ON, sourceId: "keyboard", note: 64, velocity: 80 });
+        assert.ok(guides.some((g) => g.note === 60 && g.on), "Teach loop wraps smoothly back to the first step");
+        assert.ok(!events.some((e) => e.controller === 120), "Teach loop does not silence final accompaniment chord");
     } finally {
         player.destroy();
         unsubGuide();

@@ -62,7 +62,9 @@ export class ScorePanel {
         $("#score-next").addEventListener("click", () => this.#navigate(1));
         $("#score-mode").addEventListener("change", (e) => {
             this.player.setMode(e.target.value);
+            this.#syncModeControls();
         });
+        this.#syncModeControls();
         $("#score-speed")?.addEventListener("change", (e) => {
             this.player.setSpeed(Number(e.target.value));
             this.#renderInfo();
@@ -211,6 +213,12 @@ export class ScorePanel {
         $("#score-pause").disabled = state !== "play";
         $("#score-stop").disabled = state === "stop" || state === "complete";
         $("#score-mode").disabled = state === "play";
+        this.#syncModeControls();
+    }
+
+    #syncModeControls() {
+        const rh = $("#score-rh");
+        if (rh) rh.disabled = $("#score-mode")?.value === "teach";
     }
 
     #updateProgress({ progress }) {

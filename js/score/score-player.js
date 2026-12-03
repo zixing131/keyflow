@@ -308,11 +308,15 @@ export class ScorePlayer {
         if (!this.playing || this.mode !== MODE_TEACH) return;
 
         if (this._teachStepIdx >= this._teachSteps.length) {
-            this.playing = false;
-            if (this.loop) {
-                this.play(MODE_TEACH);
+            if (this.loop && this._teachSteps.length > 0) {
+                this._teachStepIdx = 0;
+                this._lhCursor = 0;
+                this.stats = { hits: 0, misses: 0 };
+                eventBus.emit("score:stats", { ...this.stats });
+                this.#showTeachStep();
                 return;
             }
+            this.playing = false;
             this.#emitProgress(this.score.beats);
             this.piano?.setScoreRange?.(null);
             eventBus.emit("score:state", { state: "complete", score: this.score.id });

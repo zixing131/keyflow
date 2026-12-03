@@ -54,18 +54,20 @@ export class KeyboardInput {
         }
         if (settingsOpen) return;
         if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (event.repeat) return;
-        if (this.pressedKeys.has(event.code)) return;
 
         const action = this.appState.settings.keyboardMapping[event.code];
         if (!action) return;
 
-        this.pressedKeys.set(event.code, action.type);
         if (action.type === "noteOffset" || action.type === "sustain") event.preventDefault();
+        if (event.repeat || this.pressedKeys.has(event.code)) return;
+
+        this.pressedKeys.set(event.code, action.type);
         this.#dispatch(action, event.code);
     }
 
     onKeyUp(event) {
+        const type = this.pressedKeys.get(event.code);
+        if (type === "noteOffset" || type === "sustain") event.preventDefault();
         this.#releaseKey(event.code);
     }
 

@@ -2,6 +2,7 @@ import { midiToFreq } from "../utils/notes.js";
 import { logger } from "../utils/logger.js";
 
 const noteKey = (channel, note, noteId) => `${channel}:${note}:${noteId ?? ""}`;
+const nyquistCap = (ctx) => Math.min(15000, Math.max(2000, (ctx?.sampleRate || 44100) * 0.45));
 
 const wavesByContext = new WeakMap();
 let hammerBuffer = null;
@@ -176,8 +177,9 @@ export class Voice {
         const bright = (brightness ?? 1) * (isLh ? 0.72 : 1.05);
         const rangeT = Math.max(0, Math.min(1, (note - 21) / 87));
         const noteBright = 0.62 + (note / 127) * 0.55;
-        const startHz = Math.min(15000, (1600 + velN * 8200 * bright) * noteBright);
-        const endHz = Math.max(280, (420 + velN * 1400 * bright) * noteBright);
+        const maxHz = nyquistCap(ctx);
+        const startHz = Math.min(maxHz, (1600 + velN * 8200 * bright) * noteBright);
+        const endHz = Math.min(maxHz, Math.max(280, (420 + velN * 1400 * bright) * noteBright));
         const envAttack = Math.max(0.001, Number(envelope.attack) || 0.004);
         const attack = Math.max(0.003, Math.min(1.0, envAttack + (1 - velN) * 0.004 + (isLh ? 0.004 : 0)));
         const natural = pianoDecaySeconds(note, envelope.decay) * (isLh ? 0.85 : 1);
@@ -227,9 +229,9 @@ export class Voice {
 
         this.filter.type = "lowpass";
         this.filter.Q.value = mode === "synth" ? 1.8 : isLh ? 0.35 : 0.45;
-        this.filter.frequency.setValueAtTime(mode === "organ" ? Math.min(9000, startHz) : startHz, now);
+        this.filter.frequency.setValueAtTime(mode === "organ" ? Math.min(maxHz, 9000, startHz) : startHz, now);
         if (mode === "organ") {
-            this.filter.frequency.setTargetAtTime(Math.max(1200, endHz * 2.2), now + 0.06, 0.12);
+            this.filter.frequency.setTargetAtTime(Math.min(maxHz, Math.max(1200, endHz * 2.2)), now + 0.06, 0.12);
         } else {
             this.filter.frequency.exponentialRampToValueAtTime(endHz, now + natural * 0.85);
         }
@@ -311,7 +313,7 @@ export class Voice {
         const g = ctx.createGain();
         src.buffer = getHammerBuffer(ctx);
         bp.type = "bandpass";
-        bp.frequency.value = 1600 + velN * 4600 * bright;
+        bp.frequency.value = Math.min(nyquistCap(ctx), 1600 + velN * 4600 * bright);
         bp.Q.value = 0.8;
         const hammerPeak = (0.022 + velN * 0.055) * (note > 96 ? 0.4 : 1);
         g.gain.setValueAtTime(hammerPeak, now);
@@ -396,7 +398,7 @@ export class Voice {
         if (!this.filter) return;
         const vel = this.velocity / 127;
         const noteBright = 0.58 + (this.note / 127) * 0.65;
-        const hz = Math.min(14000, (820 + vel * 6200 * amount) * noteBright);
+        const hz = Math.min(nyquistCap(this.ctx), 14000, (820 + vel * 6200 * amount) * noteBright);
         this.filter.frequency.setTargetAtTime(hz, this.ctx.currentTime, 0.04);
     }
 

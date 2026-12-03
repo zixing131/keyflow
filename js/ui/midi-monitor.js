@@ -181,12 +181,12 @@ export class MidiMonitor {
 }
 
 function sourceLabel(event) {
-    if (event.sourceLabel) return event.sourceLabel;
     const id = event.sourceId || "";
     if (id === "keyboard") return i18n.t("sources.keyboard");
     if (id === "pointer") return i18n.t("sources.pointer");
     if (id === "simulator") return i18n.t("sources.simulator");
     if (id === SOURCE_SCORE) return i18n.t("sources.score");
+    if (event.sourceLabel) return event.sourceLabel;
     return id || i18n.t("sources.unknown");
 }
 

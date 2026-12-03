@@ -55,10 +55,18 @@ export function $$(selector, root = document) {
     return [...root.querySelectorAll(selector)];
 }
 
+const NON_TEXT_INPUT_TYPES = new Set([
+    "button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit",
+]);
+
 export function isEditableTarget(target) {
     if (!target || !(target instanceof Element)) return false;
     const tag = target.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (tag === "INPUT") {
+        const type = (target.getAttribute("type") || "text").toLowerCase();
+        return !NON_TEXT_INPUT_TYPES.has(type);
+    }
     if (target.isContentEditable) return true;
     return Boolean(target.closest("[contenteditable='true']"));
 }
