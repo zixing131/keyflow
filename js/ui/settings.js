@@ -69,7 +69,7 @@ export class SettingsView {
             this.appState.set("theme", e.target.value);
             eventBus.emit("theme:change", e.target.value);
         });
-        $("#setting-start-panel").addEventListener("change", (e) => this.appState.set("ui.panel", e.target.value));
+        $("#setting-start-panel").addEventListener("change", (e) => this.appState.set("ui.startPanel", e.target.value));
         $("#setting-thru").addEventListener("change", (e) => this.appState.set("midi.thru", e.target.checked));
         $("#setting-sysex").addEventListener("change", async (e) => {
             this.appState.set("midi.sysex", e.target.checked);
@@ -120,7 +120,8 @@ export class SettingsView {
         this.#fillTimbres();
         $("#setting-language").value = i18n.getLanguage();
         $("#setting-theme").value = s.theme;
-        $("#setting-start-panel").value = s.ui.panel === "settings" ? "monitor" : s.ui.panel;
+        const startPref = s.ui.startPanel || s.ui.panel || "monitor";
+        $("#setting-start-panel").value = startPref === "settings" ? "monitor" : startPref;
         $("#setting-thru").checked = s.midi.thru;
         $("#setting-sysex").checked = s.midi.sysex;
         $("#setting-channel").value = String(s.midi.channel);
@@ -282,7 +283,6 @@ export class SettingsView {
         this.appState.patch({ ...DEFAULT_MIDI }, "midi");
         this.appState.patch({ ...DEFAULT_AUDIO }, "audio");
         this.syncFromState();
-        eventBus.emit("piano:rebuild");
         this.notifications.show({ key: "notify.settingsSaved" });
     }
 }

@@ -160,9 +160,8 @@ async function boot() {
     new MobilePlay({ piano });
     new ScorePanel({ audio, router, pianoView: piano });
 
-    const startPanel = appState.settings.ui.panel === "settings"
-        ? "monitor"
-        : (appState.settings.ui.panel || "monitor");
+    const startPref = appState.settings.ui.startPanel || appState.settings.ui.panel || "monitor";
+    const startPanel = startPref === "settings" ? "monitor" : startPref;
     showPanel(startPanel);
     document.querySelectorAll("[data-panel]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -211,8 +210,7 @@ async function boot() {
     eventBus.on("piano:rebuild", () => piano.render());
 
     const gestures = ["pointerdown", "pointerup", "touchend", "click", "keydown"];
-    const unlock = (event) => {
-        if (event.type === "pointerdown" && event.pointerType === "touch") return;
+    const unlock = () => {
         audio.resume().then(syncAudioUnlock).catch((err) => logger.debug("audio unlock skipped", err));
     };
     const syncAudioUnlock = () => {

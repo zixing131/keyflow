@@ -176,7 +176,7 @@ export class PianoView {
 
             if (labelEl) {
                 if (mode === "none") labelEl.textContent = "";
-                else if (mode === "all") labelEl.textContent = name;
+                else if (mode === "all") labelEl.textContent = key.isBlack ? name.replace(/-?\d+$/, "") : name;
                 else labelEl.textContent = isC ? name : "";
             }
             if (shortcutEl) {

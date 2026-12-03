@@ -186,15 +186,13 @@ input[type="text"] {
 
 .toolbar {
   display: flex;
-  flex-wrap: nowrap;
-  gap: 10px 12px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   align-items: end;
   flex-shrink: 0;
-  padding: 8px 14px 9px;
+  padding: 6px 14px 7px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-elev);
-  overflow-x: auto;
-  overflow-y: hidden;
 }
 
 .field {

@@ -24,6 +24,7 @@ export class ScorePanel {
         this.currentId = null;
         this.progressRatio = 0;
         this._seeking = false;
+        this._seekRatio = 0;
         this.#bind();
         eventBus.on("i18n:change", () => {
             this.#renderList();
@@ -59,6 +60,9 @@ export class ScorePanel {
         $("#score-stop").addEventListener("click", () => this.player.stop());
         $("#score-prev").addEventListener("click", () => this.#navigate(-1));
         $("#score-next").addEventListener("click", () => this.#navigate(1));
+        $("#score-mode").addEventListener("change", (e) => {
+            this.player.setMode(e.target.value);
+        });
         $("#score-speed")?.addEventListener("change", (e) => {
             this.player.setSpeed(Number(e.target.value));
             this.#renderInfo();
@@ -68,24 +72,33 @@ export class ScorePanel {
         $("#score-loop")?.addEventListener("change", (e) => this.player.setLoop(e.target.checked));
 
         const bar = $("#score-progress");
-        const seekFromEvent = (e) => {
+        const ratioFromEvent = (e) => {
             const rect = bar.getBoundingClientRect();
-            const ratio = clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
-            this.player.seek(ratio);
+            return clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
         };
         bar.addEventListener("pointerdown", (e) => {
             if (e.button != null && e.button !== 0) return;
             e.preventDefault();
             this._seeking = true;
+            this._seekRatio = ratioFromEvent(e);
             try { bar.setPointerCapture(e.pointerId); } catch { /* optional */ }
-            seekFromEvent(e);
+            this.#renderProgress(this._seekRatio);
         });
         bar.addEventListener("pointermove", (e) => {
-            if (this._seeking) seekFromEvent(e);
+            if (!this._seeking) return;
+            this._seekRatio = ratioFromEvent(e);
+            this.#renderProgress(this._seekRatio);
         });
-        const endSeek = () => { this._seeking = false; };
-        bar.addEventListener("pointerup", endSeek);
-        bar.addEventListener("pointercancel", endSeek);
+        bar.addEventListener("pointerup", () => {
+            if (!this._seeking) return;
+            this._seeking = false;
+            this.player.seek(this._seekRatio);
+        });
+        bar.addEventListener("pointercancel", () => {
+            if (!this._seeking) return;
+            this._seeking = false;
+            this.#renderProgress(this.progressRatio);
+        });
         bar.addEventListener("keydown", (e) => {
             if (e.key === "ArrowLeft") {
                 e.preventDefault();
@@ -202,7 +215,11 @@ export class ScorePanel {
 
     #updateProgress({ progress }) {
         this.progressRatio = progress;
-        $("#score-progress-bar").style.width = `${(progress * 100).toFixed(1)}%`;
-        $("#score-progress").setAttribute("aria-valuenow", Math.round(progress * 100));
+        if (!this._seeking) this.#renderProgress(progress);
+    }
+
+    #renderProgress(ratio) {
+        $("#score-progress-bar").style.width = `${(ratio * 100).toFixed(1)}%`;
+        $("#score-progress").setAttribute("aria-valuenow", Math.round(ratio * 100));
     }
 }

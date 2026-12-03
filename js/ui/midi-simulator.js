@@ -150,8 +150,10 @@ export class MidiSimulator {
     }
 
     #syncNoteName() {
-        this.noteNameEl.value = midiNoteToName(Number(this.noteEl.value));
-        this.paNoteEl.value = this.noteEl.value;
+        if (this.noteEl.value === "") return;
+        const note = clampMidi(this.noteEl.value);
+        this.noteNameEl.value = midiNoteToName(note);
+        this.paNoteEl.value = String(note);
     }
 
     #fillProfiles() {

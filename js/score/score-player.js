@@ -82,6 +82,14 @@ export class ScorePlayer {
         if (typeof lh === "boolean") this.hands.lh = lh;
     }
 
+    setMode(mode) {
+        if (this.playing || !mode || mode === this.mode) return;
+        this.mode = mode;
+        this.pausedBeat = null;
+        this.pausedTeachNotes = null;
+        this.#emitProgress(0);
+    }
+
     seek(ratio) {
         if (!this.score) return;
         const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
@@ -229,11 +237,11 @@ export class ScorePlayer {
 
     #setupHands() {
         const follow = this.mode === MODE_FOLLOW;
-        this.#cc(CH_RH, CC.VOLUME, follow ? 52 : 112);
-        this.#cc(CH_RH, CC.EXPRESSION, follow ? 78 : 112);
+        this.#cc(CH_RH, CC.VOLUME, follow ? 76 : 112);
+        this.#cc(CH_RH, CC.EXPRESSION, follow ? 88 : 112);
         this.#cc(CH_RH, CC.PAN, 72);
-        this.#cc(CH_RH, CC.SOFT, follow ? 127 : 0);
-        this.#cc(CH_RH, CC.BRIGHTNESS, follow ? 64 : 80);
+        this.#cc(CH_RH, CC.SOFT, 0);
+        this.#cc(CH_RH, CC.BRIGHTNESS, follow ? 68 : 80);
         this.#cc(CH_LH, CC.VOLUME, 78);
         this.#cc(CH_LH, CC.EXPRESSION, 88);
         this.#cc(CH_LH, CC.PAN, 52);

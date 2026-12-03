@@ -396,6 +396,13 @@ function testBugfixRegressions(assert) {
         eventBus.emit("midi:performance", { type: EVENT_TYPES.NOTE_ON, sourceId: "keyboard", note: 61, velocity: 80 });
         assert.equal(wrongs.length, 1, "Teach mode emits score:wrong on incorrect key");
         assert.equal(player.stats.misses, 1, "Teach mode counts misses");
+
+        player.stop();
+        player.setMode(MODE_TEACH);
+        player.seek(0.5);
+        guides.length = 0;
+        player.play(MODE_TEACH);
+        assert.ok(guides.some((g) => g.note === 64 && g.on), "Seeking after setMode(teach) starts at the sought teach step");
     } finally {
         player.destroy();
         unsubGuide();

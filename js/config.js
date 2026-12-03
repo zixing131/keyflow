@@ -112,6 +112,7 @@ export const DEFAULT_UI = {
     zoom: "fit",
     keyLabels: "keys",
     autoFollow: true,
+    startPanel: "monitor",
     panel: "monitor",
     debugLogging: false,
     baseNote: 60,
