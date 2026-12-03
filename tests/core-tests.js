@@ -410,6 +410,43 @@ function testBugfixRegressions(assert) {
         eventBus.emit("midi:performance", { type: EVENT_TYPES.NOTE_ON, sourceId: "keyboard", note: 64, velocity: 80 });
         assert.ok(guides.some((g) => g.note === 60 && g.on), "Teach loop wraps smoothly back to the first step");
         assert.ok(!events.some((e) => e.controller === 120), "Teach loop does not silence final accompaniment chord");
+
+        // Switching score in teach mode clears stale teach steps before seek().
+        player.setLoop(false);
+        player.load({
+            id: "song-b",
+            bpm: 120,
+            beats: 4,
+            pedal: false,
+            events: [
+                { beat: 0, duration: 1, note: 72, hand: "rh" },
+                { beat: 2, duration: 1, note: 74, hand: "rh" },
+            ],
+        });
+        guides.length = 0;
+        player.seek(0.5);
+        player.play(MODE_TEACH);
+        assert.ok(guides.some((g) => g.note === 74 && g.on), "Teach seek after switching scores uses the new score's notes");
+
+        // Seeking into a score with many pedalEvents emits only the final pedal state once.
+        player.load({
+            id: "pedal-test",
+            bpm: 120,
+            beats: 10,
+            pedalEvents: [[0, 127], [1, 0], [2, 127], [3, 0], [4, 127]],
+            events: [{ beat: 0, duration: 1, note: 60, hand: "rh" }, { beat: 6, duration: 1, note: 64, hand: "rh" }],
+        });
+        player.setMode(MODE_FOLLOW);
+        events.length = 0;
+        player.seek(0.5);
+        player.play(MODE_FOLLOW);
+        const cc64 = events.filter((e) => e.type === EVENT_TYPES.CONTROL_CHANGE && e.controller === 64);
+        assert.equal(cc64.length, 2, "Seeking past many pedal events sends only one RH/LH CC64 update");
+        assert.equal(cc64[0].value, 127, "Seek applies the latest pedal state at the target beat");
+
+        // System Common clears running status per MIDI 1.0 spec.
+        const sysCommon = parseMidiMessage([0x90, 0x3c, 0x64, 0xf2, 0x00, 0x00, 0x3e, 0x64]);
+        assert.equal(sysCommon.length, 2, "System Common clears running status instead of parsing stray bytes as Note On");
     } finally {
         player.destroy();
         unsubGuide();

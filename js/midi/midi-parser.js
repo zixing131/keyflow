@@ -158,7 +158,8 @@ export function parseMidiMessage(data, meta = {}) {
             status = running;
         } else {
             i += 1;
-            if (status < 0xf8) running = status;
+            if (status < 0xf0) running = status;
+            else if (status < 0xf8) running = 0;
         }
 
         if (status === STATUS.SYSEX) {

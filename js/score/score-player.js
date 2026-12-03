@@ -56,6 +56,9 @@ export class ScorePlayer {
     load(score) {
         this.stop();
         this.score = score;
+        this._teachSteps = [];
+        this._teachStepIdx = 0;
+        this._lhCursor = 0;
         this.stats = { hits: 0, misses: 0 };
         this.#emitProgress(0);
     }
@@ -475,10 +478,12 @@ export class ScorePlayer {
     #updatePedal(beatNow) {
         if (this.score.pedalEvents) {
             const points = this.score.pedalEvents;
+            let lastValue = null;
             while (this._pedalIdx < points.length && points[this._pedalIdx][0] <= beatNow) {
-                this.#setPedal(points[this._pedalIdx][1]);
+                lastValue = points[this._pedalIdx][1];
                 this._pedalIdx += 1;
             }
+            if (lastValue != null) this.#setPedal(lastValue);
             return;
         }
         if (this.score.pedal === false) return;

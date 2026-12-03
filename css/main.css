@@ -133,6 +133,17 @@ select {
   border-color: var(--accent);
 }
 
+.btn:disabled,
+select:disabled,
+input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn:disabled:hover {
+  border-color: var(--line);
+}
+
 .btn-small {
   padding: 3px 8px;
   font-size: 12px;
